@@ -1,0 +1,99 @@
+# SnapCheck — Project Scope
+
+## What this is
+
+**SnapCheck** is a small FreeCAD macro (not a workbench) for validating
+plastic snap-fit and living-hinge geometry directly against a Part
+Design model — read dimensions off selected geometry, run the standard
+cantilever-beam / strain formulas, get a pass/fail against material
+limits, without leaving FreeCAD or retyping numbers into a browser tool.
+
+## Why this is a macro, not a workbench
+
+Unlike PaperFold (which fills a genuine gap — no free FEFCO/ECMA-aware
+dieline tool exists), this domain is already well served by free,
+no-install browser calculators built on the same public engineering
+formulas:
+
+- SABIC Engineering Tools (Snap Fit, Beam, Stiffness, Boss, Thread
+  Failure calculators)
+- Fictiv Snap-Fit Calculator (cantilever + annular, strain/safety
+  factor/pass-fail)
+- RD8 Snap Fit Calculator (variation-robust dimension search)
+- Envalior, StudioRed (narrower, same formula family)
+
+SnapCheck doesn't need to out-build these. Its only value-add is
+convenience: reading geometry straight from the model instead of
+retyping it. That means it should stay small — a single macro (or a
+short collection of macros), not a task-panel/toolbar/Init.py workbench.
+**Do not let this scope creep into full-workbench territory** — if it
+ever needs that much UI, that's a signal to stop and reconsider, not a
+reason to build it anyway.
+
+## Explicitly out of scope
+
+- **Living-hinge geometry generation.** SnapCheck validates a hinge you've
+  already modeled; it does not build the hinge web/radius geometry for
+  you. (Could be a future add, but keep it separate from validation.)
+- **FEA.** This is classical-mechanics hand-calc territory (cantilever
+  beam bending, published strain limits), explicitly *not* a substitute
+  for real FEA on critical parts — say so in any output, the same way
+  Fictiv's own calculator caveats itself.
+- **Thermoform/blister design** (draft angles, wall-thickness rules for
+  shells). Different geometry problem entirely (surface/shell, not
+  beam mechanics) — not part of this tool.
+- **Neck-finish/closure generation** (SPI/GPI bottle-neck geometry). This
+  is solid-of-revolution parametric modeling, closer to PaperFold's
+  "generate from a standard" pattern than to SnapCheck's "validate what
+  exists" pattern. If built, it should be its own small tool, not bolted
+  onto SnapCheck.
+
+## What it actually does
+
+1. User selects an edge/face on an existing Part Design feature
+   representing the flexing beam (cantilever snap arm or hinge web).
+2. Macro reads or prompts for: beam length (L), thickness at root (t),
+   width (b), deflection or required engagement distance.
+3. User picks a material from a small preset list (ABS, PP, nylon —
+   each with its published max allowable strain).
+4. Macro computes:
+   - Root stress: `σ = 6FL / (b·t²)` (cantilever bending)
+   - Strain from deflection, compared against the material's allowable
+     strain limit
+   - Pass/fail/marginal result, printed to the FreeCAD report view
+5. Nothing is written back to the model — this is read-only
+   analysis, not a generator.
+
+## Reference formulas (public engineering mechanics, not proprietary)
+
+- Cantilever root stress: σ_max = 6FL/(bt²)
+- Allowable strain ranges (starting presets, confirm against current
+  material datasheets before trusting for anything load-bearing):
+  - ABS: ~2–4%
+  - PP: ~6–8%
+  - Nylon: ~4–6%
+- Root fillet recommendation: 25–50% of beam thickness (flag geometry
+  that looks like a sharp corner as a design smell, not just a
+  stress number)
+- Tapered-beam deflection constant: ~0.67 (uniform) vs. ~1.09 (tapered
+  to ~half thickness at tip) — only relevant if/when tapered-beam
+  support gets added; start with uniform-thickness beams only.
+
+## Build order
+
+1. Pure-Python calculation module (`snapcheck/formulas.py`) — no FreeCAD
+   dependency, unit-testable: takes F/L/b/t/material, returns
+   stress/strain/pass-fail. Mirror this against 1–2 known reference
+   examples from SABIC/Fictiv's public calculators to confirm the math
+   matches before trusting it.
+2. Macro wrapper: selection → prompt for missing values → call formula
+   module → print result. Single file, runs from Macro menu.
+3. (Optional, later) Read geometry dimensions directly from selected
+   edges instead of manual entry, if selection-based measurement proves
+   reliable across the geometry shapes you actually use.
+
+## Naming
+
+"SnapCheck" is a placeholder — rename freely. The important constraint
+is that the name should signal *validation*, not *generation*, to keep
+scope honest as this evolves.
