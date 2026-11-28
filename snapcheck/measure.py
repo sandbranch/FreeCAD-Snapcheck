@@ -7,9 +7,12 @@ radius and hook depth, each flagged as confident or not.
 Which face to select
 --------------------
 One of the two flat faces that bend (the faces whose normal is the bending
-direction, spanning width b by length L). Prefer the face on the hook side:
-it ends where the hook begins, so L comes out as root to hook. The back
-face runs to the very tip, so L then includes the hook.
+direction, spanning width b by length L). Either works. L is measured from
+the base surface to where the hook starts, the convention of the Bayer and
+DuPont guides (see "Arm length l" in formulas.py). The hook-side face ends
+there. The back face runs on to the tip, so when the opposite (hook-side)
+face ends clearly earlier, L stops at the end of that face instead and the
+hook depth is measured on that side.
 
 How it works
 ------------
@@ -390,6 +393,19 @@ def measure_arm(solid, face, edge=None) -> ArmMeasurement:
     root_radius = min(radii) if radii else None
     radius_sure = root_sure and axis_sure and r_sel is not None and r_opp is not None
 
+    # The hook sits on the opposite side when the opposite face ends clearly
+    # before the selected one (the back face was selected): L then runs to
+    # the hook start, as in the guides, not to the tip.
+    hook_opp = (s_tip_opp is not None
+                and s_tip_opp < s_tip - max(end_tol, 0.1 * t_mid))
+    if hook_opp:
+        opts = _points(opp)
+        opp_n_tip = min((p - c).dot(fr.n) for p in opts
+                        if abs((p - c).dot(fr.a) - s_tip_opp) < end_tol)
+        notes.append("hook on the opposite side: L taken to where the hook "
+                     "starts (end of the opposite face), not to the tip")
+        s_tip = s_tip_opp
+
     # 5. thickness and width profile
     r_max = max(radii) if radii else 0.0
     lo = max(base + 1.05 * r_max, s_root_face, base) + 2 * eps
@@ -429,7 +445,7 @@ def measure_arm(solid, face, edge=None) -> ArmMeasurement:
     if h_ratio > 1 or b_ratio > 1:
         notes.append("arm gets thicker or wider towards the tip; formulas assume a taper to the tip")
 
-    # 6. hook past the tip end of the face
+    # 6. hook past the tip end of the face (or of the opposite face)
     hook = None
     step = max(t_root / 4, 10 * tol)
     s = s_tip + step / 4
@@ -437,7 +453,8 @@ def measure_arm(solid, face, edge=None) -> ArmMeasurement:
         sec = fr.section(s, eps)
         if sec is None:
             break
-        out = sec.n_range[1] - face_n_tip
+        out = (opp_n_tip - sec.n_range[0] if hook_opp
+               else sec.n_range[1] - face_n_tip)
         if out > tol * 10:
             hook = max(hook or 0.0, out)
         s += step

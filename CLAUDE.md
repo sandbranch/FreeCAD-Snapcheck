@@ -160,3 +160,22 @@ slots (tested: the arm's bending faces are the plate's own faces, so L, b
 and radius are flagged unsure and asked; supporting them would need a
 different selection, e.g. the tip end face). Not tried on annular or
 torsion snaps (out of scope anyway).
+
+### Arm length and root radius settled (2026-11-28)
+
+- L: the Bayer US guide (Fig. 8, Table 1 design 1, Fig. 19 of example I)
+  and DuPont Module I (Fig. 9.17) both dimension l from the base surface to
+  where the hook starts, with P drawn there. The hook-face convention was
+  right. The back face used to give L to the tip; `measure.py` now sees
+  that the opposite face ends earlier and stops L at the hook start there
+  too (note added, hook depth measured on that side).
+- Root radius: sharp CAD corner stays radius 0 (true geometry). Sources:
+  Bayer US min 0.015 in (0.38 mm), R/h 0.6 optimum with sink caveat;
+  Bayer DE 2000 sec. 1.3.4 0.5 mm favourable; DuPont R = T/2, min 0.5 mm,
+  and C = 1.0 filleted / 2.0 poorly rounded in sigma = C F l y / I. Below
+  0.38 mm the check now multiplies strain and stress by C = 2.0 (not the
+  force). The R/T chart (DuPont Fig. 3.07 = Bayer Fig. 9) is digitised in
+  `formulas._SCF_CHART` and only quoted in the small-fillet warning: the
+  strain limits are meant for nominal strain, DuPont uses C = 1 for any
+  filleted lug. The 25 % small-fillet threshold stays a project choice.
+- Macro: when the radius was measured, a typed 0 means sharp, not skip.

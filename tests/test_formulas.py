@@ -77,10 +77,49 @@ def test_verdict_bands():
 
 
 def test_fillet_advice():
-    assert "sharp" in f.fillet_advice(0.2, 2.0)
-    assert "25-50" in f.fillet_advice(0.4, 2.0)
+    assert "C = 2.0" in f.fillet_advice(0.2, 2.0)
+    assert "sharp corner" in f.fillet_advice(0.0, 2.0)
+    w = f.fillet_advice(0.4, 2.0)
+    assert "half the thickness" in w and "about 2.2" in w  # R/t 0.2 on the chart
     assert f.fillet_advice(1.0, 2.0) is None
     assert f.fillet_advice(None, 2.0) is None
+
+
+def test_notch_factor_dupont():
+    # DuPont Module I: C = 2.0 for poorly rounded corners, 1.0 filleted;
+    # threshold is the Bayer minimum radius 0.015 in
+    assert f.MIN_ROOT_RADIUS_MM == pytest.approx(0.381)
+    assert f.notch_factor(0.0) == 2.0
+    assert f.notch_factor(0.38) == 2.0
+    assert f.notch_factor(0.39) == 1.0
+    assert f.notch_factor(None) == 1.0
+
+
+def test_chart_stress_concentration():
+    # DuPont Fig. 3.07 / Bayer Fig. 9: about 1.5 at R/T = 0.6, the point
+    # beyond which Bayer says only a marginal reduction occurs
+    assert f.chart_stress_concentration(0.6) == pytest.approx(1.5, abs=0.03)
+    assert f.chart_stress_concentration(0.55) == pytest.approx(1.535, abs=0.01)
+    assert f.chart_stress_concentration(0.05) is None
+    assert f.chart_stress_concentration(3.0) == pytest.approx(1.3)
+
+
+def test_sharp_root_doubles_strain_not_force():
+    kw = dict(length=20, thickness=2, width=8, deflection=1.0, material="PP",
+              modulus=1200)
+    fil = f.check_cantilever(root_radius=1.0, **kw)
+    sharp = f.check_cantilever(root_radius=0.0, **kw)
+    assert fil.notch_factor == 1.0 and sharp.notch_factor == 2.0
+    assert sharp.strain == pytest.approx(2 * fil.strain)
+    assert sharp.nominal_strain == pytest.approx(fil.strain)
+    assert sharp.stress == pytest.approx(2 * fil.stress)
+    assert sharp.force == pytest.approx(fil.force)
+    assert sharp.permissible_deflection == pytest.approx(fil.permissible_deflection / 2)
+    text = f.format_result(sharp, "PP", False)
+    assert "nominal x C 2.0" in text
+    # explicit override
+    assert f.check_cantilever(root_radius=0.0, notch=1.0, **kw).strain == \
+        pytest.approx(fil.strain)
 
 
 def test_nonpositive_dimension_rejected():
@@ -150,7 +189,8 @@ def test_check_cantilever_fail_and_warnings():
                            material="ABS", root_radius=0.2)
     assert r.verdict == f.FAIL
     assert any("L/t" in w for w in r.warnings)
-    assert any("sharp" in w for w in r.warnings)
+    assert any("C = 2.0" in w for w in r.warnings)
+    assert r.notch_factor == 2.0
     assert r.force is None
 
 

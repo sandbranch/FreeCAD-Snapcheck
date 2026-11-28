@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 # SnapCheck: hand-calc check of a cantilever snap-fit arm (not FEA).
 #
-# Select a flat bending face of the arm (best: the face on the hook side),
-# run the macro: L, t, b, taper and root fillet are measured from the solid,
+# Select a flat bending face of the arm (either side), run the macro: L, t, b, taper and root fillet are measured from the solid,
 # the rest is asked. Values it cannot measure with confidence are asked too,
 # prefilled with the measured guess. Selecting only an edge along the arm
 # pre-fills L from its length. Result goes to the Report view. Read-only:
@@ -193,8 +192,10 @@ def ask_values(measured=None):
         if "root_radius" in accept:
             values["root_radius"] = measured.root_radius  # 0.0 = sharp corner
         else:
-            r = value("root_radius", "Root fillet radius (mm), 0 = unknown/skip", 0.0)
-            values["root_radius"] = r or None
+            known = measured is not None and measured.root_radius is not None
+            r = value("root_radius", "Root fillet radius (mm), 0 = "
+                      + ("sharp corner" if known else "unknown/skip"), 0.0)
+            values["root_radius"] = r if (r or known) else None
         modulus = num("Secant modulus Es at this strain (MPa) for forces,\n"
                       "0 = skip forces", 0.0, 0.0, 1e6, 0)
         if modulus > 0:

@@ -20,6 +20,24 @@ deflection (undercut) y:
   `P = b t^2 Es eps / (6 L)`, root stress `6 P L / (b t^2)` and mating force
   `W = P (mu + tan a) / (1 - mu tan a)`
 - warnings for short stubby arms (L/t < 10) and small root fillets
+- a sharp root (radius below the Bayer minimum of 0.38 mm, including a
+  sharp CAD corner, reported as radius 0) multiplies strain and stress by
+  C = 2.0, DuPont's factor for poorly rounded corners
+
+### Conventions, with sources
+
+- **Arm length L** runs from the surface the arm grows out of to where the
+  hook starts, not to the ramp or contact point: Bayer/Covestro
+  "Snap-Fit Joints for Plastics" (ATI 1119) Fig. 8, Table 1 and Fig. 19,
+  and DuPont "General Design Principles", Module I, Fig. 9.17. A longer L
+  gives a lower strain, so this is also the conservative choice.
+- **Root radius:** Bayer: never below 0.015 in (0.38 mm), little gain
+  beyond R/h = 0.6 (Fig. 9); Bayer ATI 1119 (2000): 0.5 mm favourable in
+  practice; DuPont: R = half the wall, at least 0.5 mm, and C = 1.0 for a
+  filleted snap-fit, 2.0 for a poorly rounded corner. The published strain
+  limits go with the nominal strain, so a proper fillet adds no factor;
+  the R/t chart value (DuPont Fig. 3.07, same curve as Bayer Fig. 9) is
+  only quoted in the small-fillet warning.
 
 Material limits are the guide values from Bayer's snap joint guide
 (ATI 1119, 2000), for example ABS 2.5 %, PP 6 %, PA 4 % dry / 6 %
@@ -31,9 +49,10 @@ conditioned, POM 6 %, PC 4 %. Full source list in the docstring of
 1. Copy `SnapCheck.FCMacro` and the `snapcheck/` folder into your FreeCAD
    macro directory (Macro > Macros... shows the path).
 2. Select one of the two flat faces of the arm that bend (normal in the
-   bending direction). Prefer the face on the hook side: it ends where the
-   hook begins, so L is measured root to hook. The back face runs to the
-   tip, so L then includes the hook.
+   bending direction), on either side. L is measured from the base surface
+   to where the hook starts, as the Bayer and DuPont guides dimension it
+   (see below); from the back face the macro notices that the hook-side
+   face ends earlier and stops there too.
 3. Run SnapCheck from the Macro menu. It measures L, root thickness t,
    width b, thickness and width taper and the root fillet radius from the
    solid, shows them and offers to use the ones it is sure of. Anything it
@@ -56,10 +75,12 @@ both bending sides (a cylinder along the width is a fillet, a plane is a
 sharp corner), and samples cross-sections along the arm for t and b.
 
 Measured reliably (tested on modelled arms, also rotated and offset, and
-on a PartDesign Body): uniform box arms, hooked arms from either face,
+on a PartDesign Body): uniform box arms, hooked arms from either face
+(both give L to the hook start),
 thickness taper (symmetric or one-sided), width taper, root fillets on one
-or both sides, and sharp roots (reported as radius 0, which triggers the
-sharp-corner warning).
+or both sides, and sharp roots (reported as radius 0, which applies the
+C = 2.0 factor above). A fillet on one side only reports the smaller
+radius, 0.
 
 Falls back to a prefilled prompt when the cross-section is not a plain
 rectangle (ribs, T or U sections), when thickness or width does not vary

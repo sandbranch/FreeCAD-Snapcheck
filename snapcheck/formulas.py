@@ -33,10 +33,38 @@ Sources (all checked 2026-11-28)
             deflection magnification factor for wall compliance (Q = 1 for a
             rigid wall). 1/1.5 = 0.67, so with Q = 1 this is the Bayer formula.
             The 30 % glass PET worked example is mirrored in the tests.
+[DUPONT]    DuPont, "General Design Principles for DuPont Engineering
+            Polymers", Module I (2000), mirrored at
+            https://academic.sun.ac.za/mad/catalogs/dfmguidelines/dupontgeneraldesignprinciples.pdf
+            Fig. 9.17 (cantilevered lug): l runs from the base surface to the
+            underside of the hook. Snap-fit stress sigma = C F l y / I with
+            "C = 1,0 for filleted snap-fits, C = 2,0 for poorly rounded off
+            corners at the critical cross section". Fig. 3.07: stress
+            concentration factor against R/T for a cantilever; "fillet radius
+            should equal one-half the wall thickness", "minimum recommended
+            radius for corners is 0,5 mm". Table 9.04: allowable strains for
+            lug type snap-fits, used once and used frequently.
 [FICTIV]    Fictiv, "How to Design Snap Fit Components",
             https://www.fictiv.com/articles/how-to-design-snap-fit-components
             Same strain and mating force equations; root fillet about half the
             wall thickness.
+
+Arm length l: in every figure that dimensions it, l runs from the surface
+the arm grows out of to the point where the hook starts (the step to the
+hook's retaining face), and the deflection force P is drawn there:
+[BAYER-US] Fig. 8, Table 1 design 1 and Fig. 19 (example I), [DUPONT]
+Fig. 9.17. Not to the ramp or the contact point further out. A longer l
+would lower the computed strain (it goes with 1/l^2), so the guides'
+convention is also the conservative one.
+
+Root radius: [BAYER-US] says the radius "should not be less than 0.015 in.
+in any instance" and shows little gain beyond R/h = 0.6 (Fig. 9); [BAYER-DE]
+section 1.3.4 calls 0.5 mm favourable in practice; [DUPONT] recommends
+R = T/2 and at least 0.5 mm. The published strain limits are used with the
+nominal strain (C = 1 in [DUPONT] for a filleted root, no factor at all in
+the Bayer examples), so a proper fillet adds no factor here. A root below
+the Bayer minimum (including a sharp CAD corner, radius 0) gets the
+[DUPONT] factor C = 2.0 on strain and stress.
 
 Tapered beams: the constant K is computed here by integrating the
 Euler-Bernoulli curvature along a beam whose thickness and/or width vary
@@ -62,6 +90,17 @@ REPEATED_ASSEMBLY_FACTOR = 0.6
 
 # Minimum root radius from [BAYER-US] ("not less than 0.015 in.").
 MIN_ROOT_RADIUS_MM = 0.015 * 25.4
+
+# [DUPONT] stress concentration factor C for a poorly rounded root corner.
+SHARP_ROOT_FACTOR = 2.0
+
+# [DUPONT] Fig. 3.07, stress concentration factor against R/T, digitised
+# from the 300 dpi page (+-0.03). [BAYER-US] Fig. 9 shows the same curve.
+# Reported for information only; see "Root radius" above.
+_SCF_CHART = ((0.12, 2.85), (0.15, 2.51), (0.2, 2.20), (0.25, 2.00),
+              (0.3, 1.86), (0.4, 1.68), (0.5, 1.57), (0.6, 1.50),
+              (0.7, 1.45), (0.8, 1.41), (0.9, 1.39), (1.0, 1.37),
+              (1.2, 1.33), (1.4, 1.30))
 
 
 @dataclass(frozen=True)
@@ -217,18 +256,56 @@ def verdict(strain: float, allowable: float, marginal_from: float = 0.8) -> str:
     return PASS
 
 
+def chart_stress_concentration(r_over_t: float) -> float | None:
+    """Stress concentration factor read from [DUPONT] Fig. 3.07.
+
+    Linear interpolation of the digitised curve; None below R/T = 0.12,
+    where the curve leaves the chart (above 2.9). Information only.
+    """
+    pts = _SCF_CHART
+    if r_over_t < pts[0][0]:
+        return None
+    if r_over_t >= pts[-1][0]:
+        return pts[-1][1]
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if x0 <= r_over_t <= x1:
+            return y0 + (y1 - y0) * (r_over_t - x0) / (x1 - x0)
+    return None  # not reached
+
+
+def notch_factor(radius: float | None) -> float:
+    """[DUPONT] C: 2.0 below the Bayer minimum radius (sharp), else 1.0.
+
+    radius None (not known) counts as filleted, as before.
+    """
+    if radius is not None and radius < MIN_ROOT_RADIUS_MM:
+        return SHARP_ROOT_FACTOR
+    return 1.0
+
+
 def fillet_advice(radius: float | None, thickness: float) -> str | None:
-    """Return a warning string for a suspicious root fillet, else None."""
+    """Return a warning string for a suspicious root fillet, else None.
+
+    The 25 % threshold is a project choice: the chart factor is about 2.0
+    there against about 1.5 at the R/t = 0.5 to 0.6 the guides recommend.
+    """
     if radius is None:
         return None
     if radius < MIN_ROOT_RADIUS_MM:
-        return (f"root radius {radius:.2f} mm is below the 0.38 mm (0.015 in) "
-                "minimum from the Bayer guide: treat as a sharp corner")
+        what = ("sharp corner" if radius == 0 else
+                f"root radius {radius:.2f} mm, below the 0.38 mm (0.015 in) "
+                "Bayer minimum")
+        return (f"{what}: strain and stress multiplied by C = 2.0 as DuPont "
+                "does for poorly rounded corners. Add a root fillet of about "
+                "half the thickness (DuPont), at least 0.5 mm (DuPont, Bayer "
+                "2000)")
     ratio = radius / thickness
     if ratio < 0.25:
-        return (f"root radius is {ratio:.0%} of thickness; aim for about "
-                "25-50 % (Fictiv suggests about half; Bayer shows little gain "
-                "beyond 60 %)")
+        scf = chart_stress_concentration(ratio)
+        chart = f" (peak factor about {scf:.1f} on the DuPont/Bayer chart)" if scf else ""
+        return (f"root radius is {ratio:.0%} of thickness{chart}; aim for about "
+                "half the thickness (DuPont; Bayer shows little gain beyond "
+                "60 % and warns of sinks from thick sections)")
     return None
 
 
@@ -240,6 +317,8 @@ class Result:
     verdict: str
     k: float
     permissible_deflection: float
+    nominal_strain: float = 0.0  # before the notch factor
+    notch_factor: float = 1.0
     force: float | None = None
     stress: float | None = None
     mating_force: float | None = None
@@ -252,21 +331,30 @@ def check_cantilever(length: float, thickness: float, width: float,
                      angle_deg: float | None = None, mu: float | None = None,
                      h_ratio: float = 1.0, b_ratio: float = 1.0,
                      q: float = 1.0, root_radius: float | None = None,
-                     marginal_from: float = 0.8) -> Result:
+                     marginal_from: float = 0.8,
+                     notch: float | None = None) -> Result:
     """Run the full check for a rectangular cantilever snap arm.
 
     Force, stress and mating force are only computed when modulus is given;
     mating force additionally needs angle_deg (mu defaults to the upper
-    identical-partner value of the material if known).
+    identical-partner value of the material if known). notch is the
+    stress concentration factor C applied to strain and stress; None takes
+    it from root_radius (2.0 for a sharp root, else 1.0, see notch_factor).
+    The deflection force is not scaled: C raises the local peak, not the
+    beam's stiffness.
     """
     m = MATERIALS[material] if isinstance(material, str) else material
     k = deflection_constant(h_ratio, b_ratio)
-    eps = strain_from_deflection(deflection, length, thickness, k, q)
+    c = notch_factor(root_radius) if notch is None else notch
+    eps0 = strain_from_deflection(deflection, length, thickness, k, q)
+    eps = c * eps0
     allow = allowable_strain(m, repeated)
     res = Result(
         strain=eps, allowable=allow, utilization=eps / allow,
         verdict=verdict(eps, allow, marginal_from), k=k,
-        permissible_deflection=permissible_deflection(allow, length, thickness, k, q),
+        permissible_deflection=permissible_deflection(allow / c, length,
+                                                      thickness, k, q),
+        nominal_strain=eps0, notch_factor=c,
     )
     if length / thickness < 10 and q == 1.0:
         res.warnings.append(
@@ -277,11 +365,11 @@ def check_cantilever(length: float, thickness: float, width: float,
     if fw:
         res.warnings.append(fw)
     if modulus:
-        res.force = deflection_force(width, thickness, length, modulus, eps, q)
+        res.force = deflection_force(width, thickness, length, modulus, eps0, q)
         # sigma = 6 P L / (b t^2), which equals Es * eps when Q = 1. With
         # Q > 1 part of P goes into the wall, so use Es * eps directly.
-        res.stress = (root_stress(res.force, length, width, thickness)
-                      if q == 1.0 else modulus * eps)
+        res.stress = c * (root_stress(res.force, length, width, thickness)
+                          if q == 1.0 else modulus * eps0)
         if angle_deg is not None:
             if mu is None and m.mu_same:
                 mu = m.mu_same[1]
@@ -297,6 +385,11 @@ def format_result(r: Result, material: str, repeated: bool) -> str:
         f"{' (frequent separation, 60 %)' if repeated else ''}",
         f"  root strain       {r.strain:.2%} of allowable {r.allowable:.2%}"
         f"  ({r.utilization:.0%} used)",
+    ]
+    if r.notch_factor != 1.0:
+        lines.append(f"                    = {r.nominal_strain:.2%} nominal"
+                     f" x C {r.notch_factor:.1f} for the root corner")
+    lines += [
         f"  max undercut      {r.permissible_deflection:.2f} mm at the allowable strain"
         f"  (K = {r.k:.3f})",
     ]

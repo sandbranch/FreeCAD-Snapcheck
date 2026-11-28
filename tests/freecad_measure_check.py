@@ -114,7 +114,9 @@ try:
     s = base().fuse(box_arm()).fuse(hook())
     exp_h = dict(exp, length=(17, TOL), hook_depth=(1, TOL))
     check("hooked, hook-side face", s, V(0, 1, 0), exp_h)
-    check("hooked, back face", s, V(0, -1, 0), dict(exp, length=(20, TOL)))
+    # back face: L still stops where the hook starts (Bayer, DuPont)
+    m = check("hooked, back face", s, V(0, -1, 0), exp_h)
+    assert any("opposite side" in n for n in m.notes), m.notes
 
     # thickness taper 2 -> 1 (symmetric loft) and one-sided
     s = base().fuse(loft_arm(20, 2, 1, 8, 8))
@@ -151,7 +153,7 @@ try:
     check("rotated hooked filleted, hook face", s, V(0, 1, 0),
           dict(exp_h, root_radius=(0.8, TOL)), placement=pl)
     check("rotated hooked filleted, back face", s, V(0, -1, 0),
-          dict(exp_f, length=(20, TOL)), placement=pl)
+          dict(exp_h, root_radius=(0.8, TOL)), placement=pl)
 
     # T-section: a rib down the back. Values still come out, but the section
     # is not a rectangle, so t and b are flagged unsure (macro prompts them)
