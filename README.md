@@ -1,7 +1,7 @@
 # SnapCheck
 
-A small FreeCAD macro that checks a cantilever snap-fit arm against
-published plastic strain limits. It is a hand calculation from classical
+A small FreeCAD macro that checks a snap-fit joint (cantilever arm, annular
+snap or torsion snap) against published plastic strain limits. It is a hand calculation from classical
 beam theory, **not FEA**: use it to screen a design, then confirm critical
 parts with FEA and the datasheet of your actual grade.
 
@@ -23,6 +23,23 @@ deflection (undercut) y:
 - a sharp root (radius below the Bayer minimum of 0.38 mm, including a
   sharp CAD corner, reported as radius 0) multiplies strain and stress by
   C = 2.0, DuPont's factor for poorly rounded corners
+
+### Annular and torsion snaps (typed in, not measured)
+
+Pick the type in the first dialog. Formulas from the Bayer/Covestro guide,
+sections C and D, and the Bayer ATI 1119 (2000) edition:
+
+- annular: strain `eps = y / d` on the flexible part, largest undercut
+  `y = eps d`; transverse force `P = y d Es X` with the geometric factor
+  `X_N` (elastic hub, rigid shaft, from d0/d) or `X_W` (elastic shaft,
+  rigid hub, from d/di); mating force as for the cantilever; a groove at
+  least `1.8 sqrt(d t)` from the tube end takes about 3 times the force.
+  If both parts flex, the undercut is shared in proportion to their
+  stiffness (half each for equal parts, as in the guide's lamp cover).
+- torsion: rocker on one or two round torsion bars; twist
+  `sin phi = y1 / l1`, shear strain `gamma = phi r / l` against
+  `gamma_pm = 1.35 eps_pm`, force `P l = n gamma G Ip / r` with
+  `G = Es / 2.7`.
 
 ### Conventions, with sources
 
@@ -114,7 +131,9 @@ marker (`SNAPCHECK-OK`, `SNAPCHECK-MEASURE-OK`); the GUI check writes
 `SNAPCHECK-GUI-OK` to `tests/.gui_check_out.txt`.
 
 The pytest suite mirrors worked examples from the Bayer guides (Makrolon PC
-hook, Novodur ABS arm) and the BASF method article in Machine Design.
+hook, Novodur ABS arm, PC lamp cover annular joint, Makrolon torsion
+rocker) and the BASF method article in Machine Design. The GUI check also
+runs the annular and torsion paths through the dialogs.
 
 ## Licence
 

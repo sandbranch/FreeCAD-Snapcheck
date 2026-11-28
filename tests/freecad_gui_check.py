@@ -10,6 +10,8 @@ Scenarios:
    Gui.Selection.addSelection; the measured values are accepted
 3. the same selection, measured values declined: every prompt must come
    prefilled with the measured value
+4. annular snap chosen in the first dialog: the Bayer lamp cover values
+5. torsion snap chosen: the Bayer 2000 rocker values
 """
 
 import os
@@ -39,10 +41,22 @@ def get_double(parent, title, label, default, *rest):
 
 
 QtGui.QInputDialog.getDouble = staticmethod(get_double)
-QtGui.QInputDialog.getItem = staticmethod(lambda *a: (a[3][a[4]], True))
+items = {}  # label prefix -> item prefix to choose; default item otherwise
+
+
+def get_item(parent, title, label, entries, current, *rest):
+    prompts.append((label, entries[current]))
+    for key, want in items.items():
+        if label.startswith(key):
+            return [e for e in entries if e.startswith(want)][0], True
+    return entries[current], True
+
+
+QtGui.QInputDialog.getItem = staticmethod(get_item)
 QtGui.QMessageBox.question = staticmethod(lambda *a: reply[0])
 FreeCAD.Console.PrintMessage = out.append
 FreeCAD.Console.PrintWarning = out.append
+FreeCAD.Console.PrintError = out.append
 
 
 def hooked_filleted_arm():
@@ -120,12 +134,35 @@ try:
            and "SnapCheck: PASS" in text and "1.04%" in text)
     results.append(("measured, declined, prefilled", ok3))
     FreeCAD.closeDocument(doc.Name)
+
+    # 4. annular: d, y, hub d0, Es, angle, mu typed; hub flexes, PC, single
+    out.clear()
+    prompts.clear()
+    items.clear()
+    items.update({"Snap-fit type": "Annular", "Material": "PC",
+                  "Which part": "Hub"})
+    answers[:] = [200.0, 1.0, 205.0, 2200.0, 30.0, 0.6]
+    g["main"]()
+    text = "".join(out)
+    results.append(("annular", "annular snap: PASS" in text
+                    and "0.50%" in text and "transverse force  741.9 N" in text))
+
+    # 5. torsion: l, r, l1, y1, l2, Es typed; two bars, PC, single
+    out.clear()
+    prompts.clear()
+    items.clear()
+    items.update({"Snap-fit type": "Torsion", "Material": "PC"})
+    answers[:] = [5.0, 2.0, 15.0, 2.0, 30.0, 1500.0]
+    g["main"]()
+    text = "".join(out)
+    results.append(("torsion", "torsion snap:" in text and "7.66 deg" in text
+                    and "deflection force  24.9 N" in text))
 except Exception:  # noqa: BLE001
     out.append("\n" + traceback.format_exc())
     results.append(("exception", False))
 
 try:
-    ok = all(r for _, r in results) and len(results) == 3
+    ok = all(r for _, r in results) and len(results) == 5
     with open(out_path, "w") as fh:
         fh.write(("SNAPCHECK-GUI-OK\n" if ok else "SNAPCHECK-GUI-FAILED\n"))
         for name, r in results:

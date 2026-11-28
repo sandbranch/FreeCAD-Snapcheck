@@ -1,4 +1,4 @@
-"""Hand-calculation formulas for cantilever snap-fit arms.
+"""Hand-calculation formulas for snap-fit joints: cantilever, annular, torsion.
 
 Pure Python, no FreeCAD dependency. Classical beam theory only: this is a
 hand calc for screening a design, not FEA, and the published strain limits
@@ -20,13 +20,18 @@ Sources (all checked 2026-11-28)
             frequent separation and rejoining, use about 60% of these values".
             Calculation example I (Makrolon PC hook) is mirrored in the tests.
             Also: root radius should never be less than 0.015 in (0.38 mm).
+            Section C torsion snap joints, section D annular snap joints
+            (formulas for X_N, X_W and Fig. 27; lamp cover example mirrored
+            in the tests), section E both parts elastic.
 [BAYER-DE]  Bayer AG, "Schnappverbindungen und Federelemente aus Kunststoff /
             Snap Joints and Springs in Plastics", ATI 1119 d,e, 2000-09
             (A. Maszewski), mirrored at https://de.slideshare.net/mvez/bayer-snap-joints
             Table 1: guide values for permissible strain, once-only brief
             loading. Source of the MATERIALS presets below. Friction
             coefficients plastic/steel and identical partners. Section 2.2
-            worked example (Novodur ABS) is mirrored in the tests.
+            worked example (Novodur ABS), section 3.2 torsion rocker example
+            (Makrolon 2805) and section 4.2 annular example are mirrored in
+            the tests.
 [MD]        Machine Design, "New equations make fastening plastic components
             a snap" (BASF method), https://www.machinedesign.com/archive/article/21818595/
             eps = 1.5 t Y / (L^2 Q) and P = b t^2 E eps / (6 L Q), where Q is a
@@ -400,6 +405,265 @@ def format_result(r: Result, material: str, repeated: bool) -> str:
         lines.append(f"  mating force      {r.mating_force:.1f} N")
     for w in r.warnings:
         lines.append(f"  warning: {w}")
+    lines.append("  " + HAND_CALC_CAVEAT)
+    return "\n".join(lines)
+
+
+# ------------------------------------------------------- annular snap joints
+#
+# [BAYER-US] section D and [BAYER-DE] section 4. One part is assumed rigid:
+# the flexible one takes the whole undercut y, strain eps = y / d, so the
+# permissible undercut is y = eps_pm * d. Transverse (deflection) force for
+# a groove near the end of the tube: P = y d Es X, with geometric factor
+#   hub elastic, shaft rigid:  X_N = 0.62 sqrt((k-1)/(k+1)) / ((k^2+1)/(k^2-1) + nu), k = d0/d
+#   shaft elastic, hub rigid:  X_W = 0.62 sqrt((k-1)/(k+1)) / ((k^2+1)/(k^2-1) - nu), k = d/di
+# (the square root is on the printed page; text extraction drops it). A
+# groove at least delta = 1.8 sqrt(d t) from the end takes up to 3 times
+# the force (theory 4, tests "rarely exceed the factor 3"); between, 1 to 3.
+# Both parts elastic: [BAYER-US] section E intersects the two force/
+# deflection lines; with a fixed secant modulus each line is straight, so
+# the undercut splits like two springs in series. Equal stiffness halves
+# the strain, as in the lamp cover example.
+
+POISSON_PLASTICS = 0.35  # [BAYER-US] "for plastics approx. 0.35"
+
+
+def annular_factor_hub(d_outer_over_d: float, nu: float = POISSON_PLASTICS) -> float:
+    """X_N for an elastic hub (tube) on a rigid shaft. k = d0 / d > 1."""
+    k = d_outer_over_d
+    if not k > 1:
+        raise ValueError("hub outer diameter must exceed the joint diameter")
+    return 0.62 * math.sqrt((k - 1) / (k + 1)) / ((k * k + 1) / (k * k - 1) + nu)
+
+
+def annular_factor_shaft(d_over_d_inner: float, nu: float = POISSON_PLASTICS) -> float:
+    """X_W for an elastic hollow shaft in a rigid hub. k = d / di > 1.
+
+    math.inf (solid shaft) gives the limit 0.62 / (1 - nu).
+    """
+    k = d_over_d_inner
+    if not k > 1:
+        raise ValueError("joint diameter must exceed the shaft bore")
+    if math.isinf(k):
+        return 0.62 / (1 - nu)
+    return 0.62 * math.sqrt((k - 1) / (k + 1)) / ((k * k + 1) / (k * k - 1) - nu)
+
+
+def annular_force(undercut: float, diameter: float, modulus: float,
+                  x: float) -> float:
+    """Transverse force P = y d Es X, groove near the end of the tube."""
+    return undercut * diameter * modulus * x
+
+
+def annular_remote_distance(diameter: float, wall: float) -> float:
+    """Groove distance from the tube end beyond which it counts as remote."""
+    return 1.8 * math.sqrt(diameter * wall)
+
+
+ANNULAR_REMOTE_FACTOR = 3.0
+
+
+@dataclass
+class AnnularResult:
+    strain: float              # of the part checked (the flexible one)
+    allowable: float
+    utilization: float
+    verdict: str
+    permissible_undercut: float  # total undercut at the allowable strain
+    part_deflection: float     # share of the undercut taken by that part
+    x: float | None = None
+    force: float | None = None
+    mating_force: float | None = None
+    warnings: list[str] = field(default_factory=list)
+
+
+def check_annular(diameter: float, undercut: float, material: str | Material,
+                  flexible: str = "hub", repeated: bool = False,
+                  hub_outer: float | None = None,
+                  shaft_inner: float | None = None,
+                  modulus: float | None = None,
+                  modulus_shaft: float | None = None,
+                  angle_deg: float | None = None, mu: float | None = None,
+                  position_factor: float = 1.0, nu: float = POISSON_PLASTICS,
+                  marginal_from: float = 0.8) -> AnnularResult:
+    """Check an annular (ring) snap joint.
+
+    flexible: "hub" (rigid shaft), "shaft" (rigid hub) or "both" (same
+    material). hub_outer is the hub's outer diameter d0, shaft_inner the
+    bore di of a hollow shaft (0 for solid). modulus is the secant modulus
+    of the hub (or of the shaft when only the shaft flexes); modulus_shaft
+    defaults to modulus. position_factor scales P and W: 1 for a groove at
+    the tube end, up to 3 when remote (see annular_remote_distance).
+    """
+    if flexible not in ("hub", "shaft", "both"):
+        raise ValueError("flexible must be 'hub', 'shaft' or 'both'")
+    _positive(diameter=diameter, position_factor=position_factor)
+    m = MATERIALS[material] if isinstance(material, str) else material
+    allow = allowable_strain(m, repeated)
+    warnings: list[str] = []
+    xn = annular_factor_hub(hub_outer / diameter, nu) if hub_outer else None
+    xw = None
+    if shaft_inner is not None:
+        xw = annular_factor_shaft(diameter / shaft_inner if shaft_inner > 0
+                                  else math.inf, nu)
+    e_hub = modulus
+    e_shaft = modulus_shaft or modulus
+    if flexible == "hub":
+        y, x, e = undercut, xn, e_hub
+        share = 1.0
+    elif flexible == "shaft":
+        y, x, e = undercut, xw, e_shaft
+        share = 1.0
+    else:
+        if xn and xw and e_hub and e_shaft:
+            k_hub, k_shaft = diameter * e_hub * xn, diameter * e_shaft * xw
+            share = k_shaft / (k_hub + k_shaft)  # hub's part of the undercut
+        else:
+            share = 0.5
+            warnings.append("both parts elastic, stiffness unknown: undercut "
+                            "split equally (Bayer lamp cover example)")
+        # check the part that bends more, at its share
+        if share >= 0.5:
+            y, x, e = undercut * share, xn, e_hub
+        else:
+            share = 1 - share
+            y, x, e = undercut * share, xw, e_shaft
+    eps = y / diameter
+    res = AnnularResult(
+        strain=eps, allowable=allow, utilization=eps / allow,
+        verdict=verdict(eps, allow, marginal_from),
+        permissible_undercut=allow * diameter / share,
+        part_deflection=y, x=x, warnings=warnings)
+    if e and x:
+        res.force = position_factor * annular_force(y, diameter, e, x)
+        if angle_deg is not None:
+            if mu is None and m.mu_same:
+                mu = m.mu_same[1]
+            if mu is not None:
+                res.mating_force = mating_force(res.force, mu, angle_deg)
+    return res
+
+
+# -------------------------------------------------------- torsion snap joints
+#
+# [BAYER-US] section C and [BAYER-DE] section 3: a rocker arm on a torsion
+# bar of circular section. sin(phi) = y1 / l1 = y2 / l2; shear strain
+# gamma = phi r / l (phi in radians) must stay below gamma_pm = (1 + nu)
+# eps_pm, about 1.35 eps_pm; phi_pm = 180 gamma_pm l / (pi r) degrees.
+# Force: P1 l1 = P2 l2 = gamma G Ip / r (times 2 for two torsion bars),
+# Ip = pi r^4 / 2, G = Es / (2 (1 + nu)).
+
+
+def shear_modulus(modulus: float, nu: float = POISSON_PLASTICS) -> float:
+    return modulus / (2 * (1 + nu))
+
+
+def permissible_shear_strain(strain: float, nu: float = POISSON_PLASTICS) -> float:
+    return (1 + nu) * strain
+
+
+def twist_angle(deflection: float, lever: float) -> float:
+    """Twist in degrees for deflection y at lever length l: sin phi = y / l."""
+    _positive(lever=lever)
+    if not 0 <= deflection <= lever:
+        raise ValueError("deflection must be between 0 and the lever length")
+    return math.degrees(math.asin(deflection / lever))
+
+
+def torsion_shear_strain(angle_deg: float, bar_length: float,
+                         bar_radius: float) -> float:
+    _positive(bar_length=bar_length, bar_radius=bar_radius)
+    return math.radians(angle_deg) * bar_radius / bar_length
+
+
+def permissible_twist(shear_strain: float, bar_length: float,
+                      bar_radius: float) -> float:
+    """phi_pm = 180 gamma_pm l / (pi r), degrees."""
+    _positive(bar_length=bar_length, bar_radius=bar_radius)
+    return 180 * shear_strain * bar_length / (math.pi * bar_radius)
+
+
+def torsion_force(shear_strain: float, shear_mod: float, bar_radius: float,
+                  lever: float, bars: int = 2) -> float:
+    """Force at lever length l: P l = bars * gamma G Ip / r."""
+    _positive(bar_radius=bar_radius, lever=lever)
+    ip = math.pi * bar_radius ** 4 / 2
+    return bars * shear_strain * shear_mod * ip / bar_radius / lever
+
+
+@dataclass
+class TorsionResult:
+    angle_deg: float
+    shear_strain: float
+    allowable: float           # permissible shear strain
+    utilization: float
+    verdict: str
+    permissible_deflection: float  # at lever_1
+    force: float | None = None     # at lever_2 (or lever_1)
+    warnings: list[str] = field(default_factory=list)
+
+
+def check_torsion(bar_length: float, bar_radius: float, lever_1: float,
+                  deflection_1: float, material: str | Material,
+                  repeated: bool = False, lever_2: float | None = None,
+                  modulus: float | None = None, bars: int = 2,
+                  nu: float = POISSON_PLASTICS,
+                  marginal_from: float = 0.8) -> TorsionResult:
+    """Check a torsion snap: rocker deflected y1 at lever l1, round bar(s).
+
+    bar_length is the length of one torsion bar, bars the number of bars
+    (2 when the rocker sits between two, as in the guides' figures). The
+    force is given at lever_2 if set (the other end of the rocker),
+    otherwise at lever_1. modulus is the secant modulus; G = Es/(2(1+nu)).
+    """
+    m = MATERIALS[material] if isinstance(material, str) else material
+    phi = twist_angle(deflection_1, lever_1)
+    gamma = torsion_shear_strain(phi, bar_length, bar_radius)
+    allow = permissible_shear_strain(allowable_strain(m, repeated), nu)
+    phi_pm = permissible_twist(allow, bar_length, bar_radius)
+    y_pm = lever_1 * math.sin(math.radians(min(phi_pm, 90.0)))
+    res = TorsionResult(
+        angle_deg=phi, shear_strain=gamma, allowable=allow,
+        utilization=gamma / allow, verdict=verdict(gamma, allow, marginal_from),
+        permissible_deflection=y_pm)
+    if modulus:
+        res.force = torsion_force(gamma, shear_modulus(modulus, nu), bar_radius,
+                                  lever_2 or lever_1, bars)
+    return res
+
+
+def format_annular(r: AnnularResult, material: str, repeated: bool) -> str:
+    lines = [
+        f"SnapCheck annular snap: {r.verdict}",
+        f"  material          {material}{' (frequent separation)' if repeated else ''}",
+        f"  strain y/d        {r.strain:.2%} of allowable {r.allowable:.2%}"
+        f"  ({r.utilization:.0%} used)",
+        f"  part deflection   {r.part_deflection:.3f} mm",
+        f"  max undercut      {r.permissible_undercut:.3f} mm at the allowable strain",
+    ]
+    if r.x is not None:
+        lines.append(f"  geometric factor  X = {r.x:.4g}")
+    if r.force is not None:
+        lines.append(f"  transverse force  {r.force:.1f} N")
+    if r.mating_force is not None:
+        lines.append(f"  mating force      {r.mating_force:.1f} N")
+    lines += [f"  warning: {w}" for w in r.warnings]
+    lines.append("  " + HAND_CALC_CAVEAT)
+    return "\n".join(lines)
+
+
+def format_torsion(r: TorsionResult, material: str, repeated: bool) -> str:
+    lines = [
+        f"SnapCheck torsion snap: {r.verdict}",
+        f"  material          {material}{' (frequent separation)' if repeated else ''}",
+        f"  twist             {r.angle_deg:.2f} deg",
+        f"  shear strain      {r.shear_strain:.2%} of allowable {r.allowable:.2%}"
+        f"  ({r.utilization:.0%} used)",
+        f"  max deflection    {r.permissible_deflection:.2f} mm at lever 1",
+    ]
+    if r.force is not None:
+        lines.append(f"  deflection force  {r.force:.1f} N")
+    lines += [f"  warning: {w}" for w in r.warnings]
     lines.append("  " + HAND_CALC_CAVEAT)
     return "\n".join(lines)
 

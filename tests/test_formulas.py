@@ -202,3 +202,103 @@ def test_format_result_carries_caveat():
     assert "not FEA" in text
     assert "60 %" in text
     assert r.mating_force is not None  # mu defaulted from PP preset
+
+
+# ------------------------------------------------------ annular snap joints
+
+def test_annular_factor_bayer_example_value():
+    """Bayer lamp cover: d0/d = 205/200 = 1.025 gives X_N = 1.7e-3."""
+    assert f.annular_factor_hub(1.025) == pytest.approx(1.7e-3, abs=0.02e-3)
+
+
+def test_annular_factor_against_bayer_fig_27():
+    # read off Fig. 27 (Bayer US p. 22): X_N about 0.030 at d0/d = 1.2 and
+    # about 0.275 at 3.0; X_W about 0.035 at d/di = 1.2 and 0.22 at 1.8
+    assert f.annular_factor_hub(1.2) == pytest.approx(0.030, abs=0.003)
+    assert f.annular_factor_hub(3.0) == pytest.approx(0.275, abs=0.01)
+    assert f.annular_factor_shaft(1.2) == pytest.approx(0.035, abs=0.003)
+    assert f.annular_factor_shaft(1.8) == pytest.approx(0.22, abs=0.01)
+    assert f.annular_factor_shaft(math.inf) == pytest.approx(0.62 / 0.65)
+    with pytest.raises(ValueError):
+        f.annular_factor_hub(1.0)
+
+
+def test_annular_bayer_lamp_cover_example():
+    """Bayer US/DE annular example: Makrolon PC lamp cover, d = 200 mm,
+    t = 2.5 mm both parts, undercut 2 x 1 mm, parts of equal stiffness so
+    each deflects 1 mm: eps = 0.5 %, Es = 2200 MPa, X_N = 1.7e-3,
+    P = 748 N, mu = 0.6, effective a = 30 deg, W = 1346 N."""
+    # the guide's own steps, with its rounded X
+    assert f.annular_force(1.0, 200, 2200, 1.7e-3) == pytest.approx(748)
+    assert f.mating_force(748, 0.6, 30) == pytest.approx(1346, rel=0.002)
+    # through check_annular, hub only flexible with its 1 mm share
+    r = f.check_annular(200, 1.0, "PC", hub_outer=205, modulus=2200,
+                        angle_deg=30, mu=0.6)
+    assert r.strain == pytest.approx(0.005)
+    assert r.verdict == f.PASS
+    assert r.force == pytest.approx(748, rel=0.01)
+    assert r.mating_force == pytest.approx(1346, rel=0.01)
+
+
+def test_annular_both_elastic_splits_undercut():
+    # nearly equal walls: about half the 2 mm undercut each, as the guide says
+    r = f.check_annular(200, 2.0, "PC", flexible="both", hub_outer=205,
+                        shaft_inner=195, modulus=2200)
+    assert r.part_deflection == pytest.approx(1.0, abs=0.05)
+    assert r.force == pytest.approx(748, rel=0.03)
+    # unknown stiffness: equal split with a warning
+    r = f.check_annular(200, 2.0, "PC", flexible="both")
+    assert r.part_deflection == pytest.approx(1.0)
+    assert r.warnings and r.force is None
+    # each part may take eps_pm * d, so the total undercut doubles
+    assert r.permissible_undercut == pytest.approx(2 * 0.04 * 200)
+
+
+def test_annular_rigid_partner_and_remote_groove():
+    r = f.check_annular(20, 0.5, "PP")
+    assert r.strain == pytest.approx(0.025)
+    assert r.permissible_undercut == pytest.approx(0.06 * 20)
+    assert f.annular_remote_distance(200, 2.5) == pytest.approx(1.8 * math.sqrt(500))
+    near = f.check_annular(200, 1.0, "PC", hub_outer=205, modulus=2200)
+    far = f.check_annular(200, 1.0, "PC", hub_outer=205, modulus=2200,
+                          position_factor=f.ANNULAR_REMOTE_FACTOR)
+    assert far.force == pytest.approx(3 * near.force)
+    assert "not FEA" in f.format_annular(far, "PC", False)
+
+
+# ------------------------------------------------------ torsion snap joints
+
+def test_torsion_relations():
+    assert f.permissible_shear_strain(0.04) == pytest.approx(0.054)
+    assert f.shear_modulus(1500) == pytest.approx(1500 / 2.7)
+    phi = f.permissible_twist(0.054, 5, 2)
+    assert f.torsion_shear_strain(phi, 5, 2) == pytest.approx(0.054)
+
+
+def test_torsion_bayer_de_rocker_example():
+    """Bayer ATI 1119 (2000) section 3.2, Makrolon 2805 rocker: two bars
+    d = 4 mm (r = 2), l = 5 mm, l1 = 15, l2 = 30 mm, undercut y1 = 2.0 mm,
+    Es = 1500 MPa, G = 560 MPa, eps_pm = 4 %. Guide: sin(phi) = 0.133,
+    phi = 7.7 deg, gamma = 5.4 % (= permissible), Q2 = 25 N."""
+    phi = f.twist_angle(2.0, 15)
+    assert math.sin(math.radians(phi)) == pytest.approx(0.133, abs=0.0005)
+    assert phi == pytest.approx(7.7, abs=0.05)
+    gamma = f.torsion_shear_strain(phi, 5, 2)
+    assert gamma == pytest.approx(0.054, abs=0.001)
+    assert f.torsion_force(0.054, 560, 2, 30, bars=2) == pytest.approx(25, abs=0.5)
+    r = f.check_torsion(5, 2, 15, 2.0, "PC", lever_2=30, modulus=1500)
+    assert r.allowable == pytest.approx(0.054)
+    assert r.utilization == pytest.approx(1.0, abs=0.02)
+    assert r.verdict in (f.MARGINAL, f.PASS)
+    assert r.force == pytest.approx(25, abs=0.5)
+    assert r.permissible_deflection == pytest.approx(2.0, abs=0.05)
+    text = f.format_torsion(r, "PC", False)
+    assert "not FEA" in text and "7.66 deg" in text
+
+
+def test_torsion_single_bar_halves_force():
+    two = f.check_torsion(5, 2, 15, 1.0, "PC", modulus=1500)
+    one = f.check_torsion(5, 2, 15, 1.0, "PC", modulus=1500, bars=1)
+    assert one.force == pytest.approx(two.force / 2)
+    with pytest.raises(ValueError):
+        f.twist_angle(20, 15)

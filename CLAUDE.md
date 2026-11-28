@@ -179,3 +179,19 @@ torsion snaps (out of scope anyway).
   strain limits are meant for nominal strain, DuPont uses C = 1 for any
   filleted lug. The 25 % small-fillet threshold stays a project choice.
 - Macro: when the radius was measured, a typed 0 means sharp, not skip.
+
+### Annular and torsion snaps (2026-11-28)
+
+- `formulas.check_annular` / `check_torsion` (+ `format_*`), from Bayer US
+  sections C, D, E and Bayer DE sections 3, 4. X_N and X_W follow the
+  printed formulas (they have a square root that pdftotext drops); they
+  match the lamp cover's X_N = 1.7e-3 and Fig. 27 within chart reading,
+  except X_W near d/di = 3 where the formula gives 0.487 and the curve
+  about 0.45. Both parts elastic: series springs (section E's line
+  intersection with fixed secant moduli). Remote groove: factor up to 3,
+  given by the user as `position_factor`.
+- Tests mirror the lamp cover (P 748 N, W 1346 N) and the Bayer DE torsion
+  rocker (phi 7.7 deg, gamma 5.4 %, Q2 25 N; the guide's FEM gave 21 N and
+  3.8 %).
+- Macro 0.3.0: first dialog picks the type; annular and torsion are typed
+  in, no measurement. No dialog validation beyond the formulas' ValueError.

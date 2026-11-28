@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
-# SnapCheck: hand-calc check of a cantilever snap-fit arm (not FEA).
+# SnapCheck: hand-calc check of a snap-fit joint (not FEA).
 #
-# Select a flat bending face of the arm (either side), run the macro: L, t, b, taper and root fillet are measured from the solid,
+# The first dialog asks for the joint type: cantilever arm, annular snap or
+# torsion snap. Only the cantilever is measured from the model; the other
+# two are typed in.
+#
+# Cantilever: select a flat bending face of the arm (either side), run the macro: L, t, b, taper and root fillet are measured from the solid,
 # the rest is asked. Values it cannot measure with confidence are asked too,
 # prefilled with the measured guess. Selecting only an edge along the arm
 # pre-fills L from its length. Result goes to the Report view. Read-only:
@@ -12,9 +16,9 @@
 
 __Title__ = "SnapCheck"
 __Author__ = "sandbranch"
-__Version__ = "0.2.0"
+__Version__ = "0.3.0"
 __License__ = "LGPL-2.1-or-later"
-__Comment__ = "Cantilever snap-fit strain check against published limits (hand calc, not FEA)"
+__Comment__ = "Snap-fit strain check (cantilever, annular, torsion) against published limits (hand calc, not FEA)"
 
 import os
 import sys
@@ -90,15 +94,29 @@ def measure_selection():
         return None, "could not measure %s: %s" % (label, e)
 
 
-def run_check(values):
-    """Compute and report. values: dict of check_cantilever keyword args.
+CANTILEVER, ANNULAR, TORSION = "cantilever", "annular", "torsion"
+TYPES = [
+    (CANTILEVER, "Cantilever arm (measured from the selected face)"),
+    (ANNULAR, "Annular (ring) snap joint (values typed in)"),
+    (TORSION, "Torsion snap joint (values typed in)"),
+]
 
-    Returns (Result, text). Works headless, so it can be tested in FreeCADCmd.
+
+def run_check(values, kind=CANTILEVER):
+    """Compute and report. values: keyword args of check_cantilever,
+    check_annular or check_torsion, picked by kind.
+
+    Returns (result, text). Works headless, so it can be tested in FreeCADCmd.
     """
-    res = formulas.check_cantilever(**values)
+    check, fmt = {
+        CANTILEVER: (formulas.check_cantilever, formulas.format_result),
+        ANNULAR: (formulas.check_annular, formulas.format_annular),
+        TORSION: (formulas.check_torsion, formulas.format_torsion),
+    }[kind]
+    res = check(**values)
     mat = values["material"]
     name = mat if isinstance(mat, str) else mat.name
-    text = formulas.format_result(res, name, values.get("repeated", False))
+    text = fmt(res, name, values.get("repeated", False))
     if res.verdict == formulas.FAIL:
         FreeCAD.Console.PrintError(text + "\n")
     elif res.verdict == formulas.MARGINAL:
@@ -106,6 +124,101 @@ def run_check(values):
     else:
         FreeCAD.Console.PrintMessage(text + "\n")
     return res, text
+
+
+def _parent():
+    try:
+        import FreeCADGui
+        return FreeCADGui.getMainWindow()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def num(label, default, lo=0.0, hi=1e6, dec=3):
+    """Number dialog; raises KeyboardInterrupt on Cancel."""
+    from PySide import QtGui
+    v, ok = QtGui.QInputDialog.getDouble(_parent(), "SnapCheck", label,
+                                         default, lo, hi, dec)
+    if not ok:
+        raise KeyboardInterrupt
+    return v
+
+
+def pick(label, items, current=0):
+    """List dialog; raises KeyboardInterrupt on Cancel."""
+    from PySide import QtGui
+    v, ok = QtGui.QInputDialog.getItem(_parent(), "SnapCheck", label, items,
+                                       current, False)
+    if not ok:
+        raise KeyboardInterrupt
+    return v
+
+
+def ask_material(values):
+    names = list(formulas.MATERIALS)
+    values["material"] = pick("Material (published guide values)", names,
+                              names.index("ABS"))
+    values["repeated"] = pick("Assembly", ["Single (assemble once)",
+                                           "Frequent separation"]) != \
+        "Single (assemble once)"
+    return formulas.MATERIALS[values["material"]]
+
+
+def ask_annular():
+    """Prompts for check_annular. Returns a values dict, or None if cancelled."""
+    try:
+        v = {}
+        v["diameter"] = num("Joint diameter d (mm)", 20.0)
+        v["undercut"] = num("Undercut y, on the diameter (mm)", 0.5)
+        flex = pick("Which part flexes", [
+            "Hub (outer part) flexes, shaft rigid",
+            "Shaft (inner part) flexes, hub rigid",
+            "Both flex (same material)"])
+        v["flexible"] = ("hub" if flex.startswith("Hub") else
+                         "shaft" if flex.startswith("Shaft") else "both")
+        if v["flexible"] in ("hub", "both"):
+            v["hub_outer"] = num("Hub outer diameter d0 (mm), 0 = skip forces",
+                                 0.0) or None
+        if v["flexible"] in ("shaft", "both"):
+            di = num("Shaft bore di (mm), 0 = solid shaft", 0.0)
+            v["shaft_inner"] = di
+        m = ask_material(v)
+        modulus = num("Secant modulus Es (MPa) for forces, 0 = skip forces",
+                      0.0, 0.0, 1e6, 0)
+        if modulus > 0:
+            v["modulus"] = modulus
+            v["angle_deg"] = num("Lead angle (deg)", 30.0, 0.0, 89.0, 1)
+            v["mu"] = num("Friction coefficient mu (same-material default)",
+                          m.mu_same[1] if m.mu_same else 0.5, 0.0, 2.0, 2)
+            pos = pick("Groove position", [
+                "Near the end of the tube (factor 1)",
+                "Remote from the end, at least 1.8 sqrt(d t) (factor 3)"])
+            v["position_factor"] = 1.0 if pos.startswith("Near") else \
+                formulas.ANNULAR_REMOTE_FACTOR
+        return v
+    except KeyboardInterrupt:
+        return None
+
+
+def ask_torsion():
+    """Prompts for check_torsion. Returns a values dict, or None if cancelled."""
+    try:
+        v = {}
+        v["bar_length"] = num("Length of one torsion bar l (mm)", 5.0)
+        v["bar_radius"] = num("Torsion bar radius r (mm), round section", 2.0)
+        v["bars"] = int(pick("Number of torsion bars", ["2", "1"]))
+        v["lever_1"] = num("Lever length l1 to the hook (mm)", 15.0)
+        v["deflection_1"] = num("Deflection y1 at l1 = undercut (mm)", 1.0)
+        v["lever_2"] = num("Lever length l2 where the force acts (mm), "
+                           "0 = same as l1", 0.0) or None
+        ask_material(v)
+        modulus = num("Secant modulus Es (MPa) for the force, 0 = skip",
+                      0.0, 0.0, 1e6, 0)
+        if modulus > 0:
+            v["modulus"] = modulus
+        return v
+    except KeyboardInterrupt:
+        return None
 
 
 def ask_values(measured=None):
@@ -116,25 +229,7 @@ def ask_values(measured=None):
     with the measured guess.
     """
     from PySide import QtGui
-    parent = None
-    try:
-        import FreeCADGui
-        parent = FreeCADGui.getMainWindow()
-    except Exception:
-        pass
-    D = QtGui.QInputDialog
-
-    def num(label, default, lo=0.0, hi=1e6, dec=3):
-        v, ok = D.getDouble(parent, "SnapCheck", label, default, lo, hi, dec)
-        if not ok:
-            raise KeyboardInterrupt
-        return v
-
-    def pick(label, items, current=0):
-        v, ok = D.getItem(parent, "SnapCheck", label, items, current, False)
-        if not ok:
-            raise KeyboardInterrupt
-        return v
+    parent = _parent()
 
     accept = set()
     if measured is not None:
@@ -174,12 +269,7 @@ def ask_values(measured=None):
             "Deflection y = undercut / engagement (mm)"
             + (" [hook depth, check against the mating part]" if hook else ""),
             hook or 1.0)
-        names = list(formulas.MATERIALS)
-        values["material"] = pick("Material (Bayer guide values)", names,
-                                  names.index("ABS"))
-        values["repeated"] = pick("Assembly", ["Single (assemble once)",
-                                               "Frequent separation (60 % of limit)"]) != \
-            "Single (assemble once)"
+        ask_material(values)
         if measured is not None:
             measured.h_ratio = min(max(measured.h_ratio, 0.05), 1.0)
             measured.b_ratio = min(max(measured.b_ratio, 0.05), 1.0)
@@ -214,6 +304,22 @@ def main():
     if not FreeCAD.GuiUp:
         FreeCAD.Console.PrintError(
             "SnapCheck needs the GUI for prompts; call run_check(values) headless.\n")
+        return
+    try:
+        label = pick("Snap-fit type", [t for _, t in TYPES])
+    except KeyboardInterrupt:
+        FreeCAD.Console.PrintMessage("SnapCheck cancelled.\n")
+        return
+    kind = [k for k, t in TYPES if t == label][0]
+    if kind != CANTILEVER:
+        values = ask_annular() if kind == ANNULAR else ask_torsion()
+        if values is None:
+            FreeCAD.Console.PrintMessage("SnapCheck cancelled.\n")
+            return
+        try:
+            run_check(values, kind)
+        except ValueError as e:
+            FreeCAD.Console.PrintError("SnapCheck: %s\n" % e)
         return
     measured, msg = measure_selection()
     if measured is not None:
