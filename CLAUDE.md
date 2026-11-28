@@ -97,3 +97,28 @@ reason to build it anyway.
 "SnapCheck" is a placeholder — rename freely. The important constraint
 is that the name should signal *validation*, not *generation*, to keep
 scope honest as this evolves.
+
+## Status (2026-11-28)
+
+Steps 1 and 2 done.
+
+- `snapcheck/formulas.py`: strain/deflection/thickness relations, taper
+  constant by Euler-Bernoulli integration (0.667 uniform, 1.090 for h to
+  h/2, 0.855 for b to b/4), deflection force, root stress, mating force,
+  optional BASF Q factor, verdict, fillet check. Sources in its docstring.
+- `SnapCheck.FCMacro`: selected edge pre-fills L, Qt input dialogs for the
+  rest, result to the Report view, read-only, "not FEA" caveat in output.
+- Tests: `pytest` (20, incl. Bayer US example I, Bayer DE ABS example,
+  Machine Design/BASF glass PET example), `tests/freecad_headless_check.py`
+  (FreeCADCmd) and `tests/freecad_gui_check.py` (offscreen GUI, dialogs
+  stubbed); all pass on FreeCAD 1.1.4 flatpak.
+
+Verified strain presets differ from the unverified ranges above: the Bayer
+ATI 1119 (2000) table gives ABS 2.5 %, PP 6 %, PA 4 % dry / 6 %
+conditioned (single assembly; 60 % of that for frequent separation). The
+presets in `formulas.MATERIALS` follow that table, not the ranges above.
+
+Open: the 80 % MARGINAL band is a project choice, not from a source. The
+Bayer DE ABS example prints constant 1.2 for an h1:h0 = 1:2.5 taper, while
+integration gives 1.26 for that ratio (1.2 matches about 1:2.3); the tests
+use the printed value. Step 3 (measure t and b from geometry) not started.

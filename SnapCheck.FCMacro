@@ -1,0 +1,134 @@
+# -*- coding: utf-8 -*-
+# SnapCheck: hand-calc check of a cantilever snap-fit arm (not FEA).
+#
+# Select an edge along the arm (its length pre-fills L), run the macro,
+# answer the prompts, read the result in the Report view. Read-only: the
+# model is never modified.
+#
+# Install: copy this file and the snapcheck/ folder into your FreeCAD macro
+# directory (Macro > Macros... shows its path), or run it from the repo.
+
+__Title__ = "SnapCheck"
+__Author__ = "sandbranch"
+__Version__ = "0.1.0"
+__License__ = "LGPL-2.1-or-later"
+__Comment__ = "Cantilever snap-fit strain check against published limits (hand calc, not FEA)"
+
+import os
+import sys
+
+try:
+    _here = os.path.dirname(os.path.abspath(__file__))
+    if _here not in sys.path:
+        sys.path.insert(0, _here)
+except NameError:  # __file__ not set in some run modes; macro dir is on sys.path
+    pass
+
+from snapcheck import formulas  # noqa: E402
+
+import FreeCAD  # noqa: E402
+
+
+def selected_edge_length():
+    """Length in mm of the first selected edge, or None."""
+    if not FreeCAD.GuiUp:
+        return None
+    import FreeCADGui
+    for sel in FreeCADGui.Selection.getSelectionEx():
+        for sub in sel.SubObjects:
+            if getattr(sub, "ShapeType", None) == "Edge":
+                return float(sub.Length)
+    return None
+
+
+def run_check(values):
+    """Compute and report. values: dict of check_cantilever keyword args.
+
+    Returns (Result, text). Works headless, so it can be tested in FreeCADCmd.
+    """
+    res = formulas.check_cantilever(**values)
+    mat = values["material"]
+    name = mat if isinstance(mat, str) else mat.name
+    text = formulas.format_result(res, name, values.get("repeated", False))
+    if res.verdict == formulas.FAIL:
+        FreeCAD.Console.PrintError(text + "\n")
+    elif res.verdict == formulas.MARGINAL:
+        FreeCAD.Console.PrintWarning(text + "\n")
+    else:
+        FreeCAD.Console.PrintMessage(text + "\n")
+    return res, text
+
+
+def ask_values():
+    """Prompt with Qt input dialogs. Returns a values dict, or None if cancelled."""
+    from PySide import QtGui
+    parent = None
+    try:
+        import FreeCADGui
+        parent = FreeCADGui.getMainWindow()
+    except Exception:
+        pass
+    D = QtGui.QInputDialog
+
+    def num(label, default, lo=0.0, hi=1e6, dec=3):
+        v, ok = D.getDouble(parent, "SnapCheck", label, default, lo, hi, dec)
+        if not ok:
+            raise KeyboardInterrupt
+        return v
+
+    def pick(label, items, current=0):
+        v, ok = D.getItem(parent, "SnapCheck", label, items, current, False)
+        if not ok:
+            raise KeyboardInterrupt
+        return v
+
+    try:
+        edge = selected_edge_length()
+        length = num("Arm length L, root to hook (mm)"
+                     + (" [from selected edge]" if edge else ""), edge or 20.0)
+        thickness = num("Thickness at root t (mm), in the bending direction", 2.0)
+        width = num("Width b (mm)", 8.0)
+        deflection = num("Deflection y = undercut / engagement (mm)", 1.0)
+        names = list(formulas.MATERIALS)
+        material = pick("Material (Bayer guide values)", names, names.index("ABS"))
+        repeated = pick("Assembly", ["Single (assemble once)",
+                                     "Frequent separation (60 % of limit)"]) != \
+            "Single (assemble once)"
+        h_ratio = num("Tip/root thickness ratio (1 = uniform, 0.5 = tapered to half)",
+                      1.0, 0.05, 1.0)
+        radius = num("Root fillet radius (mm), 0 = unknown/skip", 0.0)
+        modulus = num("Secant modulus Es at this strain (MPa) for forces,\n"
+                      "0 = skip forces", 0.0, 0.0, 1e6, 0)
+        values = dict(length=length, thickness=thickness, width=width,
+                      deflection=deflection, material=material,
+                      repeated=repeated, h_ratio=h_ratio,
+                      root_radius=radius or None)
+        if modulus > 0:
+            values["modulus"] = modulus
+            values["angle_deg"] = num("Lead (insertion) angle (deg)", 30.0, 0.0, 89.0, 1)
+            m = formulas.MATERIALS[material]
+            mu_default = m.mu_same[1] if m.mu_same else 0.5
+            values["mu"] = num("Friction coefficient mu (same-material default)",
+                               mu_default, 0.0, 2.0, 2)
+        return values
+    except KeyboardInterrupt:
+        return None
+
+
+def main():
+    if not FreeCAD.GuiUp:
+        FreeCAD.Console.PrintError(
+            "SnapCheck needs the GUI for prompts; call run_check(values) headless.\n")
+        return
+    values = ask_values()
+    if values is None:
+        FreeCAD.Console.PrintMessage("SnapCheck cancelled.\n")
+        return
+    try:
+        run_check(values)
+    except ValueError as e:
+        FreeCAD.Console.PrintError("SnapCheck: %s\n" % e)
+
+
+if __name__ == "__main__" and FreeCAD.GuiUp:
+    main()
