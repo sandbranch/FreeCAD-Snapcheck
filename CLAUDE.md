@@ -195,3 +195,13 @@ torsion snaps (out of scope anyway).
   3.8 %).
 - Macro 0.3.0: first dialog picks the type; annular and torsion are typed
   in, no measurement. No dialog validation beyond the formulas' ValueError.
+
+### More material presets (2026-11-28)
+
+- Rows added only from tables with explicit numbers; every `Material` has
+  a `source`. Bayer US Table 2 (Bayblend 2.5 %, Makroblend 3.5 %, Makrolon
+  GF10 2.2 %, GF20 2.0 %); DuPont Module I Table 9.04 by grade with its
+  own frequent-use values in `repeated_strain` (lower end of ranges);
+  Bayer US Table 3 friction for PE, PS, PVC, PBT. Not used: BASF manual
+  (page IV-4 table) and Covestro PDFs, which could not be downloaded
+  (Covestro serves a bot check; Scribd/studylib show no text).

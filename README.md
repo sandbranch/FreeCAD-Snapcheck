@@ -15,7 +15,7 @@ deflection (undercut) y:
   (1.09 for thickness tapering to half, as in the Bayer guide)
 - the largest undercut the material allows, `y = K eps L^2 / t`
 - PASS / MARGINAL (above 80 % of the limit) / FAIL against the material's
-  permissible strain, reduced to 60 % for frequent separation
+  permissible strain, reduced for frequent separation (see materials)
 - optionally, with a secant modulus Es: deflection force
   `P = b t^2 Es eps / (6 L)`, root stress `6 P L / (b t^2)` and mating force
   `W = P (mu + tan a) / (1 - mu tan a)`
@@ -56,10 +56,20 @@ sections C and D, and the Bayer ATI 1119 (2000) edition:
   the R/t chart value (DuPont Fig. 3.07, same curve as Bayer Fig. 9) is
   only quoted in the small-fillet warning.
 
-Material limits are the guide values from Bayer's snap joint guide
-(ATI 1119, 2000), for example ABS 2.5 %, PP 6 %, PA 4 % dry / 6 %
-conditioned, POM 6 %, PC 4 %. Full source list in the docstring of
-`snapcheck/formulas.py`.
+Material limits come only from guides that print explicit values, and
+each preset row names its source (`Material.source`):
+
+- Bayer ATI 1119 (2000) Table 1, by polymer family: for example ABS 2.5 %,
+  PP 6 %, PA 4 % dry / 6 % conditioned, POM 6 %, PC 4 %
+- Bayer/Covestro US guide Table 2: Bayblend PC+ABS 2.5 %, Makroblend
+  3.5 %, Makrolon with 10 % / 20 % glass 2.2 % / 2.0 %
+- DuPont Module I Table 9.04, by grade, with DuPont's own values for
+  frequent use: Delrin 100 / 500, Zytel 101 dry / 50 % RH, Zytel GR,
+  Rynite PET GR, Crastin PBT GR, Hytrel (lower end where a range is given)
+
+For frequent separation the DuPont rows use DuPont's value, the others
+60 % of the single value (Bayer). Friction from the Bayer tables. Full
+source list in the docstring of `snapcheck/formulas.py`.
 
 ## Use
 

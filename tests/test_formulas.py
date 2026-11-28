@@ -302,3 +302,40 @@ def test_torsion_single_bar_halves_force():
     assert one.force == pytest.approx(two.force / 2)
     with pytest.raises(ValueError):
         f.twist_angle(20, 15)
+
+
+# ------------------------------------------------------ material presets
+
+def test_every_preset_names_its_source():
+    for m in f.MATERIALS.values():
+        assert m.source.split()[0] in ("BAYER-DE", "BAYER-US", "DUPONT"), m
+        assert 0 < m.allowable_strain < 0.5
+        if m.repeated_strain is not None:
+            assert m.repeated_strain < m.allowable_strain
+
+
+def test_bayer_us_table_2_presets():
+    assert f.MATERIALS["PC+ABS (Bayblend)"].allowable_strain == 0.025
+    assert f.MATERIALS["PC blend (Makroblend)"].allowable_strain == 0.035
+    assert f.MATERIALS["PC-GF10 (Makrolon 10 % glass)"].allowable_strain == 0.022
+    assert f.MATERIALS["PC-GF20 (Makrolon 20 % glass)"].allowable_strain == 0.020
+    # Bayer example II: Bayblend, frequent separation, 0.6 x 2.5 % = 1.5 %
+    assert f.allowable_strain("PC+ABS (Bayblend)", repeated=True) == pytest.approx(0.015)
+
+
+def test_dupont_table_9_04_presets_use_their_own_frequent_values():
+    assert f.allowable_strain("POM-H (Delrin 100)") == 0.08
+    assert f.allowable_strain("POM-H (Delrin 100)", repeated=True) == 0.02
+    assert f.allowable_strain("PA66 (Zytel 101, 50 % RH)", repeated=True) == 0.03
+    assert f.allowable_strain("PA66-GF (Zytel GR, dry)") == 0.008  # low end of 0.8-1.2
+    assert f.allowable_strain("TPC-ET (Hytrel)", repeated=True) == 0.10
+    r = f.check_cantilever(length=20, thickness=2, width=8, deflection=1,
+                           material="PET-GF (Rynite)", repeated=True)
+    assert r.allowable == 0.005
+    assert "value from the source" in f.format_result(r, "PET-GF (Rynite)", True)
+
+
+def test_bayer_us_table_3_friction_added():
+    assert f.MATERIALS["PE"].mu_same == (0.40, 0.50)  # 0.20-0.25 x 2.0
+    assert f.MATERIALS["PS"].mu_same == pytest.approx((0.48, 0.60))
+    assert f.MATERIALS["PBT"].mu_same is None

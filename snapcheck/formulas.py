@@ -115,40 +115,90 @@ class Material:
     mu_steel: tuple[float, float] | None = None  # friction against steel
     mu_same: tuple[float, float] | None = None  # identical partners
     note: str = ""
+    source: str = "BAYER-DE Table 1"  # where allowable_strain comes from
+    repeated_strain: float | None = None  # frequent separation, if the source gives it
 
 
-# [BAYER-DE] Table 1 strain guide values; friction from [BAYER-DE] Table 2
-# (plastic/steel and identical partners), only where the source gives them.
+# Friction: [BAYER-DE] Table 2 (plastic/steel and identical partners) where
+# it lists the polymer; marked "friction BAYER-US T3" where only [BAYER-US]
+# Table 3 has it (steel range times the printed factor for identical
+# partners). Where a source gives a range of strain, the lower end is used
+# and the range is in the note.
+_US3 = "friction BAYER-US Table 3"
+_DP = "DUPONT Table 9.04 (grade named)"
+_DPF = _DP + "; friction BAYER-DE Table 2 (polymer family)"
 MATERIALS: dict[str, Material] = {
     m.name: m
     for m in (
-        Material("PE", 0.08),
+        # [BAYER-DE] Table 1, once-only brief loading
+        Material("PE", 0.08, (0.20, 0.25), (0.40, 0.50), "rigid PE",
+                 "BAYER-DE Table 1; " + _US3),
         Material("PP", 0.06, (0.25, 0.30), (0.38, 0.45)),
         Material("PA (conditioned)", 0.06, (0.30, 0.40), (0.45, 0.60),
                  "nylon after moisture uptake"),
         Material("PA (dry, as moulded)", 0.04, (0.30, 0.40), (0.45, 0.60),
                  "nylon straight from the mould"),
         Material("POM", 0.06, (0.20, 0.35), (0.30, 0.53)),
-        Material("PBT", 0.05),
+        Material("PBT", 0.05, (0.35, 0.40), None, "",
+                 "BAYER-DE Table 1; " + _US3 + " (no factor for PBT/PBT)"),
         Material("PC", 0.04, (0.45, 0.55), (0.54, 0.66)),
         Material("PC+ABS", 0.03),
         Material("ABS", 0.025, (0.50, 0.65), (0.60, 0.78)),
         Material("CAB", 0.025),
-        Material("PVC", 0.02),
-        Material("PS", 0.018),
+        Material("PVC", 0.02, (0.55, 0.60), (0.55, 0.60), "",
+                 "BAYER-DE Table 1; " + _US3),
+        Material("PS", 0.018, (0.40, 0.50), (0.48, 0.60), "",
+                 "BAYER-DE Table 1; " + _US3),
         Material("PA6-GF (conditioned)", 0.020),
         Material("PA6-GF (dry, as moulded)", 0.015),
         Material("PC-GF", 0.018),
         Material("PBT-GF", 0.015),
         Material("ABS-GF", 0.012),
+        # [BAYER-US] Table 2, single joining, 23 C
+        Material("PC+ABS (Bayblend)", 0.025, note="value of the US guide",
+                 source="BAYER-US Table 2"),
+        Material("PC blend (Makroblend)", 0.035, source="BAYER-US Table 2"),
+        Material("PC-GF10 (Makrolon 10 % glass)", 0.022,
+                 source="BAYER-US Table 2"),
+        Material("PC-GF20 (Makrolon 20 % glass)", 0.020,
+                 source="BAYER-US Table 2"),
+        # [DUPONT] Table 9.04, lug type snap-fits: used once / used frequently
+        Material("POM-H (Delrin 100)", 0.08, (0.20, 0.35), (0.30, 0.53),
+                 "frequent use 2-4 %", _DPF, 0.02),
+        Material("POM-H (Delrin 500)", 0.06, (0.20, 0.35), (0.30, 0.53),
+                 "frequent use 2-3 %", _DPF, 0.02),
+        Material("PA66 (Zytel 101, dry)", 0.04, (0.30, 0.40), (0.45, 0.60),
+                 "", _DPF, 0.02),
+        Material("PA66 (Zytel 101, 50 % RH)", 0.06, (0.30, 0.40), (0.45, 0.60),
+                 "", _DPF, 0.03),
+        Material("PA66-GF (Zytel GR, dry)", 0.008, note="once 0.8-1.2 %, "
+                 "frequent use 0.5-0.7 %", source=_DP, repeated_strain=0.005),
+        Material("PA66-GF (Zytel GR, 50 % RH)", 0.015, note="once 1.5-2.0 %",
+                 source=_DP, repeated_strain=0.010),
+        Material("PET-GF (Rynite)", 0.010, source=_DP, repeated_strain=0.005),
+        Material("PBT-GF (Crastin)", 0.012, source=_DP, repeated_strain=0.006),
+        Material("TPC-ET (Hytrel)", 0.20, note="thermoplastic polyester "
+                 "elastomer", source=_DP, repeated_strain=0.10),
     )
 }
 
 
 def allowable_strain(material: str | Material, repeated: bool = False) -> float:
-    """Permissible strain, reduced to 60 % for frequent separation."""
+    """Permissible strain. For frequent separation: the source's own value
+    if it gives one ([DUPONT]), else 60 % of the single value ([BAYER-US])."""
     m = MATERIALS[material] if isinstance(material, str) else material
-    return m.allowable_strain * (REPEATED_ASSEMBLY_FACTOR if repeated else 1.0)
+    if not repeated:
+        return m.allowable_strain
+    if m.repeated_strain is not None:
+        return m.repeated_strain
+    return m.allowable_strain * REPEATED_ASSEMBLY_FACTOR
+
+
+def repeated_note(material: str | Material) -> str:
+    m = MATERIALS.get(material) if isinstance(material, str) else material
+    if m is not None and m.repeated_strain is not None:
+        return " (frequent separation, value from the source)"
+    return " (frequent separation, 60 % of the single value)"
 
 
 # ---------------------------------------------------------------- geometry
@@ -387,7 +437,7 @@ def format_result(r: Result, material: str, repeated: bool) -> str:
     lines = [
         f"SnapCheck: {r.verdict}",
         f"  material          {material}"
-        f"{' (frequent separation, 60 %)' if repeated else ''}",
+        f"{repeated_note(material) if repeated else ''}",
         f"  root strain       {r.strain:.2%} of allowable {r.allowable:.2%}"
         f"  ({r.utilization:.0%} used)",
     ]
@@ -635,7 +685,7 @@ def check_torsion(bar_length: float, bar_radius: float, lever_1: float,
 def format_annular(r: AnnularResult, material: str, repeated: bool) -> str:
     lines = [
         f"SnapCheck annular snap: {r.verdict}",
-        f"  material          {material}{' (frequent separation)' if repeated else ''}",
+        f"  material          {material}{repeated_note(material) if repeated else ''}",
         f"  strain y/d        {r.strain:.2%} of allowable {r.allowable:.2%}"
         f"  ({r.utilization:.0%} used)",
         f"  part deflection   {r.part_deflection:.3f} mm",
@@ -655,7 +705,7 @@ def format_annular(r: AnnularResult, material: str, repeated: bool) -> str:
 def format_torsion(r: TorsionResult, material: str, repeated: bool) -> str:
     lines = [
         f"SnapCheck torsion snap: {r.verdict}",
-        f"  material          {material}{' (frequent separation)' if repeated else ''}",
+        f"  material          {material}{repeated_note(material) if repeated else ''}",
         f"  twist             {r.angle_deg:.2f} deg",
         f"  shear strain      {r.shear_strain:.2%} of allowable {r.allowable:.2%}"
         f"  ({r.utilization:.0%} used)",
