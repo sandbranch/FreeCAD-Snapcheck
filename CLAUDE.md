@@ -216,3 +216,21 @@ torsion snaps (out of scope anyway).
   were run locally on the downloaded 1.1.4 AppImage: SNAPCHECK-OK,
   SNAPCHECK-MEASURE-OK, SNAPCHECK-GUI-OK; pytest also under Python 3.12
   via uv.
+
+### Install steps verified (2026-11-28)
+
+- Flatpak 1.1.4 macro dir checked from FreeCAD itself (no MacroPath set,
+  so `getUserMacroDir`): `~/.var/app/org.freecad.FreeCAD/data/FreeCAD/v1-1/Macro`,
+  and it is on `sys.path`. Copied the macro and `snapcheck/*.py` there as
+  the README says; `tests/freecad_install_check.py` (new) loaded it with
+  the repo off `sys.path`: package came from the macro dir, all three
+  types ran, SNAPCHECK-INSTALL-OK. The GUI check under xvfb (x11) with
+  `SNAPCHECK_MACRO` set to the installed file: SNAPCHECK-GUI-OK, including
+  the new scenario 6 that runs the file via FreeCAD's macro manager
+  (`Gui.Command.createCustomCommand` + `runCommand`, removed afterwards;
+  user.cfg holds no SnapCheck entry).
+- Installed copy and its `__pycache__` removed again; the macro dir is
+  empty as before. The AppImage runs for CI had created `~/.config/FreeCAD`
+  and `~/.local/share/FreeCAD` (born during those runs, nothing older
+  inside); both removed. The GUI checks do let FreeCAD rewrite the
+  Flatpak's own user.cfg on window close (true before this session too).

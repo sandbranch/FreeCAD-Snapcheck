@@ -74,13 +74,26 @@ source list in the docstring of `snapcheck/formulas.py`.
 ## Use
 
 1. Copy `SnapCheck.FCMacro` and the `snapcheck/` folder into your FreeCAD
-   macro directory (Macro > Macros... shows the path).
+   macro directory (Macro > Macros... shows the path). For the Flatpak of
+   FreeCAD 1.1 that is `~/.var/app/org.freecad.FreeCAD/data/FreeCAD/v1-1/Macro`
+   unless a different macro path is set in the preferences:
+
+   ```sh
+   M=~/.var/app/org.freecad.FreeCAD/data/FreeCAD/v1-1/Macro
+   mkdir -p "$M/snapcheck"
+   cp SnapCheck.FCMacro "$M/"
+   cp snapcheck/*.py "$M/snapcheck/"
+   ```
+
+   FreeCAD puts that directory on `sys.path`, so the macro finds its
+   package. `tests/freecad_install_check.py` checks an installed copy.
 2. Select one of the two flat faces of the arm that bend (normal in the
    bending direction), on either side. L is measured from the base surface
    to where the hook starts, as the Bayer and DuPont guides dimension it
    (see below); from the back face the macro notices that the hook-side
    face ends earlier and stops there too.
-3. Run SnapCheck from the Macro menu. It measures L, root thickness t,
+3. Run SnapCheck from the Macro menu and pick the joint type (cantilever,
+   annular, torsion). For a cantilever it measures L, root thickness t,
    width b, thickness and width taper and the root fillet radius from the
    solid, shows them and offers to use the ones it is sure of. Anything it
    is unsure of (or everything, if you say No) is asked in a dialog,
@@ -154,7 +167,10 @@ marker (`SNAPCHECK-OK`, `SNAPCHECK-MEASURE-OK`); the GUI check writes
 The pytest suite mirrors worked examples from the Bayer guides (Makrolon PC
 hook, Novodur ABS arm, PC lamp cover annular joint, Makrolon torsion
 rocker) and the BASF method article in Machine Design. The GUI check also
-runs the annular and torsion paths through the dialogs.
+runs the annular and torsion paths through the dialogs, and runs the macro
+file through FreeCAD's own macro manager (a temporary custom macro
+command). Set `SNAPCHECK_MACRO` to an installed `SnapCheck.FCMacro` to run
+the GUI check against that copy.
 
 ## Licence
 

@@ -12,6 +12,9 @@ Scenarios:
    prefilled with the measured value
 4. annular snap chosen in the first dialog: the Bayer lamp cover values
 5. torsion snap chosen: the Bayer 2000 rocker values
+6. the macro file run the way the Macro menu runs it: FreeCAD's macro
+   manager, through a temporary custom macro command (removed again, and
+   FreeCAD exits without saving its parameters)
 """
 
 import os
@@ -24,7 +27,8 @@ import Part
 from PySide import QtGui
 
 repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-path = os.path.join(repo, "SnapCheck.FCMacro")
+# SNAPCHECK_MACRO points at an installed copy to test that instead
+path = os.environ.get("SNAPCHECK_MACRO") or os.path.join(repo, "SnapCheck.FCMacro")
 out_path = os.path.join(repo, "tests", ".gui_check_out.txt")
 sys.path.insert(0, os.path.join(repo, "tests"))
 
@@ -157,14 +161,30 @@ try:
     text = "".join(out)
     results.append(("torsion", "torsion snap:" in text and "7.66 deg" in text
                     and "deflection force  24.9 N" in text))
+
+    # 6. through FreeCAD's macro manager (__name__ == "__main__" path)
+    out.clear()
+    prompts.clear()
+    items.clear()
+    items.update({"Snap-fit type": "Torsion", "Material": "PC"})
+    answers[:] = [5.0, 2.0, 15.0, 2.0, 30.0, 1500.0]
+    cmd = FreeCADGui.Command.createCustomCommand(path, "SnapCheck test")
+    try:
+        FreeCADGui.runCommand(cmd)
+    finally:
+        FreeCADGui.Command.removeCustomCommand(cmd)
+    text = "".join(out)
+    results.append(("macro manager run", "deflection force  24.9 N" in text))
 except Exception:  # noqa: BLE001
     out.append("\n" + traceback.format_exc())
     results.append(("exception", False))
 
 try:
-    ok = all(r for _, r in results) and len(results) == 5
+    ok = all(r for _, r in results) and len(results) == 6
     with open(out_path, "w") as fh:
         fh.write(("SNAPCHECK-GUI-OK\n" if ok else "SNAPCHECK-GUI-FAILED\n"))
+        fh.write("macro: %s\nsnapcheck package: %s\n" % (
+            path, getattr(sys.modules.get("snapcheck"), "__file__", None)))
         for name, r in results:
             fh.write("%-32s %s\n" % (name, "ok" if r else "FAILED"))
         fh.write("prompts in the last run: %r\n" % (prompts,))
