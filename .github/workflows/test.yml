@@ -9,8 +9,8 @@ jobs:
   pytest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install pytest
@@ -23,11 +23,11 @@ jobs:
       # extracted rather than mounted, so the runner needs no FUSE.
       FREECAD_VERSION: "1.1.4"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache the FreeCAD AppImage
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: FreeCAD.AppImage
           key: freecad-appimage-${{ env.FREECAD_VERSION }}-x86_64-py311
