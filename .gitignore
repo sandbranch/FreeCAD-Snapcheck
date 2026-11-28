@@ -4,3 +4,6 @@ __pycache__/
 *.FCStd
 *.FCBak
 tests/.gui_check_out.txt
+FreeCAD.AppImage
+squashfs-root/
+gui_stdout.log

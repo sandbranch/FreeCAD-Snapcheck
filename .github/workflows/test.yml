@@ -1,0 +1,71 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest
+      - run: python -m pytest -q
+
+  freecad:
+    runs-on: ubuntu-latest
+    env:
+      # Pinned on purpose; bump deliberately. The official AppImage is
+      # extracted rather than mounted, so the runner needs no FUSE.
+      FREECAD_VERSION: "1.1.4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the FreeCAD AppImage
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: FreeCAD.AppImage
+          key: freecad-appimage-${{ env.FREECAD_VERSION }}-x86_64-py311
+
+      - name: Download the FreeCAD AppImage
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL -o FreeCAD.AppImage \
+            "https://github.com/FreeCAD/FreeCAD/releases/download/${FREECAD_VERSION}/FreeCAD_${FREECAD_VERSION}-Linux-x86_64-py311.AppImage"
+
+      - name: Extract the AppImage
+        run: |
+          chmod +x FreeCAD.AppImage
+          ./FreeCAD.AppImage --appimage-extract > /dev/null
+
+      # freecadcmd exits 0 even when the script raises, so each step greps
+      # for the success marker the script prints only when every check ran.
+      - name: Macro headless check
+        run: |
+          OUT=$(./squashfs-root/usr/bin/freecadcmd tests/freecad_headless_check.py 2>&1)
+          echo "$OUT"
+          grep -q "SNAPCHECK-OK" <<< "$OUT" || { echo "::error::headless check failed"; exit 1; }
+
+      - name: Measurement check
+        run: |
+          OUT=$(./squashfs-root/usr/bin/freecadcmd tests/freecad_measure_check.py 2>&1)
+          echo "$OUT"
+          grep -q "SNAPCHECK-MEASURE-OK" <<< "$OUT" || { echo "::error::measure check failed"; exit 1; }
+
+      - name: GUI check (Qt offscreen, dialogs stubbed)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          rm -f tests/.gui_check_out.txt
+          timeout 300 ./squashfs-root/usr/bin/freecad tests/freecad_gui_check.py > gui_stdout.log 2>&1 || true
+          cat gui_stdout.log
+          # GUI mode sends print() to the Report view, so the script writes
+          # its own result file; no file means it crashed before the end.
+          test -f tests/.gui_check_out.txt || { echo "::error::GUI check wrote no result file"; exit 1; }
+          cat tests/.gui_check_out.txt
+          grep -q "SNAPCHECK-GUI-OK" tests/.gui_check_out.txt || { echo "::error::GUI check failed"; exit 1; }

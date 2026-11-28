@@ -136,6 +136,17 @@ flatpak run --command=FreeCADCmd org.freecad.FreeCAD tests/freecad_measure_check
 flatpak run --env=QT_QPA_PLATFORM=offscreen org.freecad.FreeCAD tests/freecad_gui_check.py
 ```
 
+CI (`.github/workflows/test.yml`) runs pytest and the three FreeCAD
+checks against the official FreeCAD 1.1.4 AppImage, extracted with
+`--appimage-extract` (no FUSE) and cached per version:
+
+```sh
+./FreeCAD.AppImage --appimage-extract > /dev/null
+./squashfs-root/usr/bin/freecadcmd tests/freecad_headless_check.py
+./squashfs-root/usr/bin/freecadcmd tests/freecad_measure_check.py
+QT_QPA_PLATFORM=offscreen ./squashfs-root/usr/bin/freecad tests/freecad_gui_check.py
+```
+
 FreeCADCmd exits 0 even after an exception, so the FreeCAD checks print a
 marker (`SNAPCHECK-OK`, `SNAPCHECK-MEASURE-OK`); the GUI check writes
 `SNAPCHECK-GUI-OK` to `tests/.gui_check_out.txt`.

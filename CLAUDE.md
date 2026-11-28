@@ -205,3 +205,14 @@ torsion snaps (out of scope anyway).
   Bayer US Table 3 friction for PE, PS, PVC, PBT. Not used: BASF manual
   (page IV-4 table) and Covestro PDFs, which could not be downloaded
   (Covestro serves a bot check; Scribd/studylib show no text).
+
+### CI (2026-11-28)
+
+- `.github/workflows/test.yml`: job `pytest` (Python 3.12) and job
+  `freecad` (official FreeCAD 1.1.4 x86_64 py311 AppImage, cached by
+  version with actions/cache, extracted with `--appimage-extract`, then the
+  headless, measure and offscreen GUI checks, each passing only on its
+  success marker). Not run on GitHub yet (not pushed). The same commands
+  were run locally on the downloaded 1.1.4 AppImage: SNAPCHECK-OK,
+  SNAPCHECK-MEASURE-OK, SNAPCHECK-GUI-OK; pytest also under Python 3.12
+  via uv.
