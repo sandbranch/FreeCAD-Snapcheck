@@ -121,4 +121,42 @@ presets in `formulas.MATERIALS` follow that table, not the ranges above.
 Open: the 80 % MARGINAL band is a project choice, not from a source. The
 Bayer DE ABS example prints constant 1.2 for an h1:h0 = 1:2.5 taper, while
 integration gives 1.26 for that ratio (1.2 matches about 1:2.3); the tests
-use the printed value. Step 3 (measure t and b from geometry) not started.
+use the printed value.
+
+### Step 3 done (2026-11-28)
+
+- `snapcheck/measure.py`: `measure_arm(solid, face, edge=None)` returns
+  L, t, b, h_ratio, b_ratio, root radius (0 = sharp) and hook depth, each
+  with a confidence flag and notes. Works on Part shapes, no GUI. Method in
+  its docstring: axis from the cross-section that stays inside the face
+  width with the smallest area; root end from section size just past each
+  face end; mid-plane frame from the two bending faces (so tapers measure
+  along the centre line); root corner from the faces adjacent to the root
+  edges on both sides; t and b from a line fit of sampled sections,
+  extrapolated to the base surface and the face's tip end.
+- Macro 0.2.0: select a bending face (hook side preferred); measured
+  values shown in a Yes/No box, sure ones used on Yes, the rest prompted
+  prefilled. Deflection prefilled with hook depth. Edge-only selection
+  keeps the old L-from-edge behaviour. Face and solid are taken from the
+  same `obj.Shape` by element name, so Body/Part placements do not matter.
+- `tests/freecad_measure_check.py` (FreeCADCmd): uniform arm (both faces),
+  hooked arm (hook face L = 17, back face L = 20, hook depth 1), thickness
+  taper symmetric and one-sided, width taper, fillet on both and on one
+  side, rotated + offset hooked filleted arm, T-section (t, b flagged
+  unsure), slot arm cut from a plate (falls back), edge-fixed axis, PartDesign Body with AdditiveBoxes at an odd
+  placement. All match construction to 1e-3 mm except the one-sided taper
+  (L within 0.02, t within 0.001: the mid-plane leans 1.43 deg).
+- `tests/freecad_gui_check.py` now also selects the hook face of a rotated
+  Part::Feature via `Gui.Selection.addSelection` and runs `main()` with
+  the measured values accepted and declined.
+
+Open: L is measured along the arm's centre line from the base surface to
+the end of the selected face; for a one-sided taper that differs from the
+perpendicular distance by about 0.1 %. Hook depth is only a hint for y.
+Not handled with confidence: non-rectangular sections, variable or spline
+fillets, arms cut from a curved wall, arms whose bending faces are split
+into several faces (e.g. by a boolean seam), and arms cut from a plate by
+slots (tested: the arm's bending faces are the plate's own faces, so L, b
+and radius are flagged unsure and asked; supporting them would need a
+different selection, e.g. the tip end face). Not tried on annular or
+torsion snaps (out of scope anyway).

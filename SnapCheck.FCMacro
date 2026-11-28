@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
 # SnapCheck: hand-calc check of a cantilever snap-fit arm (not FEA).
 #
-# Select an edge along the arm (its length pre-fills L), run the macro,
-# answer the prompts, read the result in the Report view. Read-only: the
-# model is never modified.
+# Select a flat bending face of the arm (best: the face on the hook side),
+# run the macro: L, t, b, taper and root fillet are measured from the solid,
+# the rest is asked. Values it cannot measure with confidence are asked too,
+# prefilled with the measured guess. Selecting only an edge along the arm
+# pre-fills L from its length. Result goes to the Report view. Read-only:
+# the model is never modified.
 #
 # Install: copy this file and the snapcheck/ folder into your FreeCAD macro
 # directory (Macro > Macros... shows its path), or run it from the repo.
 
 __Title__ = "SnapCheck"
 __Author__ = "sandbranch"
-__Version__ = "0.1.0"
+__Version__ = "0.2.0"
 __License__ = "LGPL-2.1-or-later"
 __Comment__ = "Cantilever snap-fit strain check against published limits (hand calc, not FEA)"
 
@@ -41,6 +44,53 @@ def selected_edge_length():
     return None
 
 
+def selected_geometry():
+    """(label, shape, face, edge) from the GUI selection, or None.
+
+    face and edge come from the object's own shape by element name, so they
+    share coordinates with the solid whatever the Body/Part placements are.
+    """
+    if not FreeCAD.GuiUp:
+        return None
+    import FreeCADGui
+    for sel in FreeCADGui.Selection.getSelectionEx():
+        try:
+            shape = sel.Object.Shape
+        except Exception:  # noqa: BLE001 (object without a shape)
+            continue
+        face = edge = None
+        names = []
+        for name in sel.SubElementNames:
+            try:
+                el = shape.getElement(name.split(".")[-1])
+            except Exception:  # noqa: BLE001
+                continue
+            if el.ShapeType == "Face" and face is None:
+                face = el
+                names.append(name)
+            elif el.ShapeType == "Edge" and edge is None:
+                edge = el
+        if face is not None or edge is not None:
+            label = sel.Object.Label + ("." + names[0] if names else "")
+            return label, shape, face, edge
+    return None
+
+
+def measure_selection():
+    """(ArmMeasurement or None, message) for the current selection."""
+    geo = selected_geometry()
+    if geo is None:
+        return None, "nothing selected"
+    label, shape, face, edge = geo
+    if face is None:
+        return None, "no face selected"
+    from snapcheck import measure
+    try:
+        return measure.measure_arm(shape, face, edge), label
+    except measure.MeasureError as e:
+        return None, "could not measure %s: %s" % (label, e)
+
+
 def run_check(values):
     """Compute and report. values: dict of check_cantilever keyword args.
 
@@ -59,8 +109,13 @@ def run_check(values):
     return res, text
 
 
-def ask_values():
-    """Prompt with Qt input dialogs. Returns a values dict, or None if cancelled."""
+def ask_values(measured=None):
+    """Prompt with Qt input dialogs. Returns a values dict, or None if cancelled.
+
+    measured: an ArmMeasurement. Its confident values are used without a
+    prompt if the user accepts them; everything else is asked, prefilled
+    with the measured guess.
+    """
     from PySide import QtGui
     parent = None
     try:
@@ -82,31 +137,70 @@ def ask_values():
             raise KeyboardInterrupt
         return v
 
+    accept = set()
+    if measured is not None:
+        sure = [k for k in ("length", "thickness", "width", "h_ratio",
+                            "b_ratio", "root_radius") if measured.is_confident(k)]
+        text = "Measured from the selection:\n\n" + measured.summary()
+        if measured.notes:
+            text += "\n\n" + "\n".join(measured.notes)
+        if sure:
+            text += ("\n\nUse the values not marked unsure without asking?\n"
+                     "(No: ask for every value, prefilled.)")
+            B = QtGui.QMessageBox
+            if B.question(parent, "SnapCheck", text, B.Yes | B.No, B.Yes) == B.Yes:
+                accept = set(sure)
+
+    def value(key, label, default, *rng):
+        if key in accept:
+            return getattr(measured, key)
+        if measured is not None:
+            guess = getattr(measured, key)
+            if guess is not None:
+                default = guess
+                label += " [measured, please check]"
+        return num(label, default, *rng)
+
     try:
-        edge = selected_edge_length()
-        length = num("Arm length L, root to hook (mm)"
-                     + (" [from selected edge]" if edge else ""), edge or 20.0)
-        thickness = num("Thickness at root t (mm), in the bending direction", 2.0)
-        width = num("Width b (mm)", 8.0)
-        deflection = num("Deflection y = undercut / engagement (mm)", 1.0)
+        values = {}
+        edge = None if measured is not None else selected_edge_length()
+        values["length"] = value("length", "Arm length L, root to hook (mm)"
+                                 + (" [from selected edge]" if edge else ""),
+                                 edge or 20.0)
+        values["thickness"] = value(
+            "thickness", "Thickness at root t (mm), in the bending direction", 2.0)
+        values["width"] = value("width", "Width b (mm)", 8.0)
+        hook = measured.hook_depth if measured is not None else None
+        values["deflection"] = num(
+            "Deflection y = undercut / engagement (mm)"
+            + (" [hook depth, check against the mating part]" if hook else ""),
+            hook or 1.0)
         names = list(formulas.MATERIALS)
-        material = pick("Material (Bayer guide values)", names, names.index("ABS"))
-        repeated = pick("Assembly", ["Single (assemble once)",
-                                     "Frequent separation (60 % of limit)"]) != \
+        values["material"] = pick("Material (Bayer guide values)", names,
+                                  names.index("ABS"))
+        values["repeated"] = pick("Assembly", ["Single (assemble once)",
+                                               "Frequent separation (60 % of limit)"]) != \
             "Single (assemble once)"
-        h_ratio = num("Tip/root thickness ratio (1 = uniform, 0.5 = tapered to half)",
-                      1.0, 0.05, 1.0)
-        radius = num("Root fillet radius (mm), 0 = unknown/skip", 0.0)
+        if measured is not None:
+            measured.h_ratio = min(max(measured.h_ratio, 0.05), 1.0)
+            measured.b_ratio = min(max(measured.b_ratio, 0.05), 1.0)
+        values["h_ratio"] = value(
+            "h_ratio", "Tip/root thickness ratio (1 = uniform, 0.5 = tapered to half)",
+            1.0, 0.05, 1.0)
+        if measured is not None and ("b_ratio" in accept or measured.b_ratio != 1.0):
+            values["b_ratio"] = value("b_ratio", "Tip/root width ratio (1 = uniform)",
+                                      1.0, 0.05, 1.0)
+        if "root_radius" in accept:
+            values["root_radius"] = measured.root_radius  # 0.0 = sharp corner
+        else:
+            r = value("root_radius", "Root fillet radius (mm), 0 = unknown/skip", 0.0)
+            values["root_radius"] = r or None
         modulus = num("Secant modulus Es at this strain (MPa) for forces,\n"
                       "0 = skip forces", 0.0, 0.0, 1e6, 0)
-        values = dict(length=length, thickness=thickness, width=width,
-                      deflection=deflection, material=material,
-                      repeated=repeated, h_ratio=h_ratio,
-                      root_radius=radius or None)
         if modulus > 0:
             values["modulus"] = modulus
             values["angle_deg"] = num("Lead (insertion) angle (deg)", 30.0, 0.0, 89.0, 1)
-            m = formulas.MATERIALS[material]
+            m = formulas.MATERIALS[values["material"]]
             mu_default = m.mu_same[1] if m.mu_same else 0.5
             values["mu"] = num("Friction coefficient mu (same-material default)",
                                mu_default, 0.0, 2.0, 2)
@@ -120,7 +214,15 @@ def main():
         FreeCAD.Console.PrintError(
             "SnapCheck needs the GUI for prompts; call run_check(values) headless.\n")
         return
-    values = ask_values()
+    measured, msg = measure_selection()
+    if measured is not None:
+        FreeCAD.Console.PrintMessage(
+            "SnapCheck measured %s:\n  %s\n" % (msg, measured.summary().replace("\n", "\n  ")))
+        for note in measured.notes:
+            FreeCAD.Console.PrintWarning("SnapCheck: %s\n" % note)
+    elif msg.startswith("could not"):
+        FreeCAD.Console.PrintWarning("SnapCheck: %s; asking instead\n" % msg)
+    values = ask_values(measured)
     if values is None:
         FreeCAD.Console.PrintMessage("SnapCheck cancelled.\n")
         return
