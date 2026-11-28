@@ -97,4 +97,4 @@ hook, Novodur ABS arm) and the BASF method article in Machine Design.
 
 ## Licence
 
-LGPL-2.1-or-later, matching FreeCAD.
+LGPL-2.1-or-later, matching FreeCAD. See `LICENSE`.
