@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SnapCheck for FreeCAD</title>
+<meta name="claude:search" content="The website of SnapCheck, a small free FreeCAD macro that checks plastic snap-fit joints (cantilever arms, annular snaps and torsion snaps) against published strain limits with classical hand calculations. It shows what it computes, how it measures an arm from the selected face, the material presets and their source tables, the worked examples it reproduces and how to install it. Dark polariscope-blue bands with amber and magenta accents taken from photoelastic stress fringes, and clean labelled line drawings of the arms and checks.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a maker's project site, exact about formulas and sources
+   IDEA a moulder's design-guide sheet: dark-field polariscope bands, numbered plates of drawn snap arms
+   PICTURE two plates in the first screen: the cantilever arm with what is measured, and the PASS/MARGINAL/FAIL scale
+   COLOUR polariscope dark-field blue ground, amber (first-order fringe) support, magenta (tint of passage) accent
+   TYPE Barlow Condensed for titles, Barlow for text (shared with the Dome and Canopy sites)
+   LAYOUT title and key figures across the top, the two plates beneath; phone: title, plates stacked, figures */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#14171e);--ink:light-dark(#1b2130,#e8eaf0);--mute:light-dark(#566074,#a9b0bf);--band:#1b2130;--band2:#252d3f;--bandink:#eef0f5;--wood:#e2a63b;--wood2:light-dark(#8a5a06,#eab95c);--glass:#e0559a;--rule:light-dark(#dfe3ea,#2b3242);--sheet:#ffffff}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Barlow,system-ui,sans-serif;overflow-x:clip}
+img{max-width:100%;display:block}
+a{color:var(--wood2)}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;letter-spacing:-.01em;text-wrap:balance;margin:0}
+h1{font-size:clamp(40px,6vw,72px)}
+h2{font-size:clamp(32px,4vw,46px);margin-bottom:14px}
+h3{font-size:24px;margin:0 0 6px}
+p{margin:0 0 14px;max-width:68ch}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(32px,5vw,72px) max(5vw,16px)}
+.dark{background:var(--band);color:var(--bandink)}
+.dark a{color:#f0c069}
+.dark .mute{color:#b6bccb}
+.mute{color:var(--mute)}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:var(--bandink);border-bottom:1px solid #333c50}
+nav .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:10px max(5vw,16px)}
+nav b{font:700 24px "Barlow Condensed",sans-serif;margin-right:auto;color:#fff}
+nav b span{color:var(--wood)}
+nav a{color:#d6dae4;text-decoration:none;font-weight:500;padding:8px 0}
+nav a:hover,nav a:focus-visible{color:#fff;text-decoration:underline}
+.hero .lede{font-size:19px;max-width:60ch;color:#d4d9e4;margin-top:16px}
+.top{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:28px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 22px}
+.figs div{border-top:2px solid var(--wood);padding-top:6px}
+.figs strong{display:block;font:700 34px/1 "Barlow Condensed",sans-serif;color:#fff;white-space:nowrap}
+.figs span{color:#b6bccb;font-size:14.5px}
+.plates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:34px}
+.plate{background:var(--sheet);border-radius:6px;overflow:hidden;color:#1b2130}
+.plate p{margin:0;padding:10px 14px 12px;font-size:15px;max-width:none}
+.plate p b{font-family:"Barlow Condensed",sans-serif;font-size:19px;margin-right:6px;color:#8a5a06}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:4px;background:var(--wood);color:#1b2130 !important;font-weight:600;text-decoration:none}
+.btn.ghost{background:transparent;color:#eef0f5 !important;border:1.5px solid #657089}
+.btn:focus-visible{outline:3px solid var(--glass);outline-offset:2px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(20px,4vw,48px);align-items:start}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px}
+.grid.pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+figure{margin:0;background:var(--sheet);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.dark figure{border-color:#333c50}
+.dark figure code{background:#eef1f6;color:#1b2130}
+figcaption{padding:9px 12px 11px;font-size:14.5px;line-height:1.45;color:#3b4456}
+figcaption b{color:#1b2130}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+.dark th,.dark td{border-color:#38415a}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+.dark th{color:#b6bccb}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+ul{padding-left:20px;margin:0 0 14px}
+li{margin-bottom:6px;max-width:70ch}
+code{font-size:.92em;background:light-dark(#eef1f6,#222a38);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+.dark code{background:#2b3447}
+pre{background:#11151e;color:#e8eaf0;padding:14px 16px;border-radius:6px;overflow-x:auto;font-size:14px;line-height:1.5}
+.dark pre{border:1px solid #333c50}
+.cols{columns:2 300px;column-gap:40px}
+.cols li{break-inside:avoid}
+.note{border-left:3px solid var(--wood);padding:4px 0 4px 14px;color:var(--mute);font-size:15px}
+.dark .note{color:#b6bccb}
+footer .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:28px}
+.fam{list-style:none;padding:0;columns:2 260px;column-gap:28px;font-size:15px}
+.fam li{break-inside:avoid;margin-bottom:8px}
+/* drawings: always on a white sheet, so their colours are fixed */
+.dw{display:block;width:100%;height:auto;background:#fff}
+.dw text{font-family:Barlow,system-ui,sans-serif;fill:#1b2130;font-size:17px}
+.dw .big{font-size:19px}
+.dw.p2 text{font-size:19px}
+.dw.p2 .sm{font-size:16px}
+.dw .lab{font-weight:600}
+.dw .sm{font-size:15px;fill:#4a5367}
+.dw .acc{fill:#b8236a;font-weight:600}
+.dw .amb{fill:#8a5a06;font-weight:600}
+.dw .part{fill:#e3e8f1;stroke:#1b2130;stroke-width:2;stroke-linejoin:round}
+.dw .rigid{fill:#c9d1df;stroke:#1b2130;stroke-width:2;stroke-linejoin:round}
+.dw .wall{fill:url(#hatch);stroke:none}
+.dw .dim{stroke:#1b2130;stroke-width:1.3;fill:none;marker-start:url(#ar);marker-end:url(#ar)}
+.dw .dim1{stroke:#1b2130;stroke-width:1.3;fill:none;marker-end:url(#ar)}
+.dw .ext{stroke:#8b94a8;stroke-width:1;fill:none}
+.dw .sel{stroke:#d1307f;stroke-width:5;fill:none;stroke-linecap:round}
+.dw .seld{stroke:#d1307f;stroke-width:4;fill:none;stroke-dasharray:9 7}
+.dw .force{stroke:#b06d00;stroke-width:3;fill:none;marker-end:url(#fa)}
+.dw .ghost{fill:none;stroke:#7d879c;stroke-width:1.6;stroke-dasharray:7 5}
+.dw .probe{stroke:#b06d00;stroke-width:2.2;stroke-dasharray:4 4;fill:none}
+.dw .samp{stroke:#4a5367;stroke-width:1.2;stroke-dasharray:3 3;fill:none}
+.dw .axis{stroke:#4a5367;stroke-width:1.2;stroke-dasharray:14 4 3 4;fill:none}
+@media(max-width:900px){.top,.two,footer .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.plates,.grid,.grid.pair{grid-template-columns:minmax(0,1fr)}nav .wrap{gap:0 14px}nav a{font-size:15px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);text-align:left;color:var(--mute);flex:none;max-width:45%}.dark .stack td::before{color:#b6bccb}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <marker id="ar" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#1b2130"/></marker>
+  <marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b06d00"/></marker>
+  <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="#e3e8f1"/><line x1="0" y1="0" x2="0" y2="9" stroke="#7d879c" stroke-width="1.6"/></pattern>
+</defs></svg>
+
+<nav><div class="wrap"><b>SnapCheck <span>for FreeCAD</span></b><a href="#computes">What it computes</a><a href="#joints">Joint types</a><a href="#measure">Measuring</a><a href="#materials">Materials</a><a href="#examples">Examples</a><a href="#install">Install</a><a href="https://github.com/sandbranch/FreeCAD-Snapcheck">GitHub</a></div></nav>
+
+<header class="band dark hero"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Snap-fit joints, checked against the design guides</h1>
+      <p class="lede">A small FreeCAD macro that checks a snap-fit joint (a cantilever arm, an annular snap or a torsion snap) against published plastic strain limits. Select a face of the arm and it measures the arm from the solid, then gives PASS, MARGINAL or FAIL in the Report view. A hand calculation from classical beam theory, not FEA, and it never changes your model.</p>
+      <div class="btns"><a class="btn" href="#install">Install it</a><a class="btn ghost" href="https://github.com/sandbranch/FreeCAD-Snapcheck">Source on GitHub</a></div>
+    </div>
+    <div class="figs">
+      <div><strong>3</strong><span>joint types: cantilever, annular, torsion</span></div>
+      <div><strong>30</strong><span>material presets, each naming its source table</span></div>
+      <div><strong>5</strong><span>worked examples from Bayer and BASF in the tests</span></div>
+      <div><strong>LGPL-2.1</strong><span>or later, matching FreeCAD</span></div>
+    </div>
+  </div>
+  <div class="plates">
+    <div class="plate">
+      <svg class="dw" viewBox="0 0 640 400" role="img" aria-labelledby="p1t"><title id="p1t">Side view of a cantilever snap arm growing out of a base wall, with a hook at its end. The selected bending face is marked; L runs from the base surface to the hook start; t, the undercut y, the root radius R, the ramp angle alpha and the force P are marked, and a small section shows b by t.</title>
+        <path class="part" d="M40,50 L110,50 L110,152 A16,16 0 0 0 126,168 L460,168 L460,118 L492,118 L552,168 L552,226 L126,226 A16,16 0 0 0 110,242 L110,350 L40,350 Z"/>
+        <rect class="wall" x="41" y="51" width="68" height="298"/>
+        <line class="sel" x1="128" y1="168" x2="458" y2="168"/>
+        <text class="acc big" x="240" y="155" text-anchor="middle">selected bending face</text>
+        <path class="ext" d="M158,124 L117,158"/>
+        <text class="lab big" x="162" y="120">root radius R</text>
+        <path class="dim" d="M210,171 L210,223"/>
+        <text class="lab big" x="220" y="204">t</text>
+        <path class="ext" d="M458,118 L414,118"/>
+        <path class="dim" d="M424,121 L424,165"/>
+        <text class="lab big" x="412" y="150" text-anchor="end">y</text>
+        <path class="force" d="M476,58 L476,112"/>
+        <text class="amb big" x="486" y="80">P</text>
+        <path class="ext" d="M492,118 L546,118"/>
+        <path d="M528,118 A36,36 0 0 1 519.6,141" fill="none" stroke="#1b2130" stroke-width="1.3"/>
+        <text class="lab big" x="548" y="140">α</text>
+        <text class="sm" x="520" y="98">hook</text>
+        <path class="ext" d="M460,232 L460,300"/>
+        <path class="dim" d="M112,290 L458,290"/>
+        <text class="lab big" x="285" y="316" text-anchor="middle">L: base surface to hook start</text>
+        <text class="sm" x="75" y="376" text-anchor="middle">base</text>
+        <text class="sm" x="555" y="254" text-anchor="middle">section</text>
+        <rect class="part" x="505" y="266" width="100" height="56"/>
+        <path class="dim" d="M507,340 L603,340"/>
+        <text class="lab big" x="555" y="364" text-anchor="middle">b</text>
+        <path class="dim" d="M619,268 L619,320"/>
+        <text class="lab big" x="627" y="300">t</text>
+      </svg>
+      <p><b>1</b>The cantilever arm: select a bending face and L, t, b, taper and the root radius are read from the solid.</p>
+    </div>
+    <div class="plate">
+      <svg class="dw p2" viewBox="0 0 640 400" role="img" aria-labelledby="p2t"><title id="p2t">A scale of root strain as a share of the allowable strain: PASS up to 80 percent, MARGINAL from 80 to 100 percent, FAIL above. Bayer's PC hook example sits at 50 percent; the same hook for frequent separation at 83 percent; with a sharp root at the limit.</title>
+        <text class="lab big" x="40" y="44">Root strain as a share of the allowable strain</text>
+        <rect x="40" y="172" width="358.4" height="44" fill="#e3e8f1" stroke="#1b2130" stroke-width="1.5"/>
+        <rect x="398.4" y="172" width="89.6" height="44" fill="#e2a63b" stroke="#1b2130" stroke-width="1.5"/>
+        <rect x="488" y="172" width="112" height="44" fill="#e0559a" stroke="#1b2130" stroke-width="1.5"/>
+        <text class="lab big" x="150" y="201" text-anchor="middle">PASS</text>
+        <text class="lab" x="443" y="200" text-anchor="middle" style="font-size:15px">MARGINAL</text>
+        <text class="lab big" x="544" y="201" text-anchor="middle">FAIL</text>
+        <g class="sm" text-anchor="middle"><text x="44" y="236">0 %</text><text x="264" y="236">50 %</text><text x="398" y="236">80 %</text><text x="488" y="236">100 %</text></g>
+        <path d="M256,152 L272,152 L264,168 z" fill="#1b2130"/>
+        <path class="ext" d="M264,152 L264,142"/>
+        <text class="lab" x="264" y="112" text-anchor="middle">Bayer example I, PC hook</text>
+        <text x="264" y="136" text-anchor="middle">2.00 % of 4.00 %: 50 %</text>
+        <path d="M480,152 L496,152 L488,168 z" fill="#b8236a"/>
+        <path class="ext" d="M488,152 L488,142"/>
+        <text class="acc" x="600" y="112" text-anchor="end">sharp root, C = 2.0</text>
+        <text x="600" y="136" text-anchor="end">4.00 % of 4.00 %: 100 %</text>
+        <path d="M405.3,258 L421.3,258 L413.3,244 z" fill="#8a5a06"/>
+        <path class="ext" d="M413.3,258 L413.3,266"/>
+        <text class="amb" x="413" y="286" text-anchor="middle">frequent separation</text>
+        <text x="413" y="310" text-anchor="middle">limit 60 % of 4 % = 2.4 %: 83 %</text>
+        <line x1="40" y1="334" x2="600" y2="334" stroke="#dfe3ea"/>
+        <text x="40" y="362">ε = y t / (K L²)</text>
+        <text x="600" y="362" text-anchor="end">largest undercut y = K ε L² / t</text>
+        <text class="sm" x="40" y="388">All three are the same hook, run through the formula module.</text>
+      </svg>
+      <p><b>2</b>The verdict: MARGINAL from 80 % of the limit, FAIL above it. The limit drops for frequent separation; a sharp root doubles the strain.</p>
+    </div>
+  </div>
+</div></header>
+
+<section class="band" id="computes"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>What it computes for a cantilever arm</h2>
+      <p>A rectangular arm of length L, root thickness t, width b, bent by the undercut y. The strain at the root is compared with the material's permissible strain, which is reduced for joints that are taken apart often.</p>
+      <p>For a uniform arm K is 0.67. For arms that taper in thickness or width, SnapCheck computes K by integrating the Euler-Bernoulli curvature along the arm: 0.667 uniform, 1.090 for thickness tapering to half (Bayer prints 1.09) and 0.855 for width tapering to a quarter (0.86 is the value commonly quoted).</p>
+      <p>Forces need a secant modulus Es for the strain in question; the mating force needs the lead angle and friction too. Without Es only the strain is checked.</p>
+      <p class="note">Warnings for stubby arms (L/t below 10, where the classical formulas lose accuracy) and small root fillets. A root below Bayer's minimum of 0.38 mm, including a sharp CAD corner reported as radius 0, multiplies strain and stress by C = 2.0, DuPont's factor for poorly rounded corners.</p>
+    </div>
+    <div>
+      <div class="scroll"><table class="stack">
+        <thead><tr><th>Quantity</th><th>Formula</th></tr></thead>
+        <tbody>
+          <tr><td data-l="Quantity">Root strain</td><td data-l="Formula"><code>eps = y t / (K L^2)</code></td></tr>
+          <tr><td data-l="Quantity">Largest undercut</td><td data-l="Formula"><code>y = K eps L^2 / t</code></td></tr>
+          <tr><td data-l="Quantity">Deflection force</td><td data-l="Formula"><code>P = b t^2 Es eps / (6 L)</code></td></tr>
+          <tr><td data-l="Quantity">Root stress</td><td data-l="Formula"><code>6 P L / (b t^2)</code></td></tr>
+          <tr><td data-l="Quantity">Mating force</td><td data-l="Formula"><code>W = P (mu + tan a) / (1 - mu tan a)</code></td></tr>
+          <tr><td data-l="Quantity">Verdict</td><td data-l="Formula">PASS; MARGINAL above 80 % of the limit; FAIL above the limit</td></tr>
+        </tbody>
+      </table></div>
+      <figure style="margin-top:18px">
+        <svg class="dw" viewBox="0 0 600 340" role="img" aria-labelledby="kt"><title id="kt">Three arms: a uniform arm with K 0.667, an arm whose thickness tapers to half with K 1.090, and an arm whose width tapers to a quarter, seen from above, with K 0.855.</title>
+          <rect class="wall" x="30" y="24" width="30" height="72"/>
+          <rect class="part" x="60" y="48" width="290" height="24"/>
+          <text class="lab" x="380" y="54">uniform</text>
+          <text x="380" y="78">K = 0.667 (Bayer 0.67)</text>
+          <text class="sm" x="60" y="104">side view</text>
+          <rect class="wall" x="30" y="134" width="30" height="72"/>
+          <path class="part" d="M60,158 L350,164 L350,176 L60,182 Z"/>
+          <text class="lab" x="380" y="164">thickness to half</text>
+          <text x="380" y="188">K = 1.090 (Bayer 1.09)</text>
+          <text class="sm" x="60" y="214">side view</text>
+          <rect class="wall" x="30" y="242" width="30" height="76"/>
+          <path class="part" d="M60,256 L350,274 L350,286 L60,304 Z"/>
+          <text class="lab" x="380" y="274">width to a quarter</text>
+          <text x="380" y="298">K = 0.855 (quoted 0.86)</text>
+          <text class="sm" x="60" y="330">top view</text>
+        </svg>
+        <figcaption><b>Taper constant K.</b> A larger K allows a larger undercut for the same root strain.</figcaption>
+      </figure>
+    </div>
+  </div>
+</div></section>
+
+<section class="band dark" id="joints"><div class="wrap">
+  <h2>Annular and torsion snaps</h2>
+  <p>Pick the joint type in the first dialog. Annular and torsion snaps are typed in, not measured. The formulas are from the Bayer/Covestro guide, sections C and D, and the Bayer ATI 1119 (2000) edition.</p>
+  <div class="grid pair">
+    <figure>
+      <svg class="dw" viewBox="0 0 600 360" role="img" aria-labelledby="at"><title id="at">Half section of an annular snap through the axis: a rigid shaft with a bead of height y, and an elastic hub with a matching groove pushed onto it. The ramp angle alpha, d over 2 and d0 over 2 are marked.</title>
+        <path class="rigid" d="M30,310 L30,200 L240,200 L240,176 L300,176 L330,200 L570,200 L570,310 Z"/>
+        <path class="part" d="M200,140 L570,140 L570,200 L330,200 L300,176 L240,176 L240,200 L200,200 Z"/>
+        <line class="axis" x1="20" y1="310" x2="580" y2="310"/>
+        <text class="sm" x="576" y="334" text-anchor="end">axis</text>
+        <text class="lab" x="120" y="262" text-anchor="middle">shaft, rigid</text>
+        <text class="lab" x="420" y="174" text-anchor="middle">hub, elastic</text>
+        <path class="dim" d="M440,308 L440,202"/>
+        <text class="lab" x="450" y="262">d/2</text>
+        <path class="dim" d="M520,308 L520,142"/>
+        <text class="lab" x="528" y="262">d0/2</text>
+        <path class="ext" d="M240,176 L168,176"/>
+        <path class="dim" d="M178,178 L178,198"/>
+        <text class="lab" x="168" y="194" text-anchor="end">y</text>
+        <path class="ext" d="M330,200 L300,200"/>
+        <path d="M304,200 A26,26 0 0 1 309.7,183.8" fill="none" stroke="#1b2130" stroke-width="1.3"/>
+        <text class="lab" x="286" y="196">α</text>
+        <path class="force" d="M330,110 L246,110"/>
+        <text class="amb" x="340" y="116">push on</text>
+      </svg>
+      <figcaption><b>Annular snap.</b> Strain <code>eps = y / d</code>; force <code>P = y d Es X</code>, with X<sub>N</sub> from d0/d for an elastic hub on a rigid shaft, or X<sub>W</sub> from d/di for an elastic shaft in a rigid hub.</figcaption>
+    </figure>
+    <figure>
+      <svg class="dw" viewBox="0 0 600 360" role="img" aria-labelledby="tt"><title id="tt">A torsion snap: side view of a rocker lever on a round torsion bar, twisted by phi so that the hook end lifts by y1 when a force Q2 presses the far end; lever lengths l1 and l2 are marked. Below, a plan view shows two torsion bars of length l between supports.</title>
+        <g transform="rotate(7.7 220 100)"><rect class="ghost" x="100" y="92" width="360" height="16"/></g>
+        <rect class="part" x="100" y="92" width="360" height="16"/>
+        <path class="part" d="M100,108 L112,108 L112,124 L100,124 Z"/>
+        <circle cx="220" cy="100" r="11" fill="#c9d1df" stroke="#1b2130" stroke-width="2"/>
+        <path d="M280,100 A60,60 0 0 1 279.5,108" fill="none" stroke="#1b2130" stroke-width="1.3"/>
+        <path class="ext" d="M220,100 L300,100"/>
+        <text class="lab" x="304" y="88">φ</text>
+        <path class="force" d="M452,30 L452,84"/>
+        <text class="amb" x="462" y="54">Q2</text>
+        <path class="ext" d="M100,92 L64,92 M100,76 L64,76"/>
+        <path class="dim" d="M72,94 L72,74"/>
+        <text class="lab" x="60" y="90" text-anchor="end">y1</text>
+        <path class="ext" d="M100,130 L100,166 M220,114 L220,166 M460,150 L460,166"/>
+        <path class="dim" d="M102,158 L218,158"/>
+        <path class="dim" d="M222,158 L458,158"/>
+        <text class="lab" x="160" y="182" text-anchor="middle">l1</text>
+        <text class="lab" x="340" y="182" text-anchor="middle">l2</text>
+        <text class="sm" x="560" y="110" text-anchor="end">side</text>
+        <line x1="30" y1="204" x2="570" y2="204" stroke="#dfe3ea"/>
+        <rect class="wall" x="198" y="222" width="44" height="14"/>
+        <rect class="wall" x="198" y="334" width="44" height="14"/>
+        <rect class="rigid" x="214" y="236" width="12" height="40"/>
+        <rect class="rigid" x="214" y="294" width="12" height="40"/>
+        <rect class="part" x="100" y="276" width="360" height="18"/>
+        <path class="dim" d="M256,238 L256,274"/>
+        <text class="lab" x="266" y="262">l</text>
+        <text class="sm" x="272" y="324">two bars, radius r</text>
+        <text class="sm" x="560" y="290" text-anchor="end">plan</text>
+      </svg>
+      <figcaption><b>Torsion snap.</b> A rocker on one or two round bars: <code>sin phi = y1 / l1</code>, shear strain <code>gamma = phi r / l</code> against <code>1.35 eps</code>, force <code>P l = n gamma G Ip / r</code> with <code>G = Es / 2.7</code>.</figcaption>
+    </figure>
+  </div>
+  <div class="two" style="margin-top:28px">
+    <ul>
+      <li>Annular: largest undercut <code>y = eps d</code>; the mating force as for the cantilever.</li>
+      <li>If both parts flex, the undercut is shared in proportion to their stiffness: half each for equal parts, as in the guide's lamp cover.</li>
+    </ul>
+    <ul>
+      <li>A groove at least <code>1.8 sqrt(d t)</code> from the tube end takes about 3 times the force; the dialog asks where the groove is.</li>
+      <li>Torsion: two bars or one; one bar halves the force.</li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="band" id="measure"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>Measured from the solid</h2>
+      <p>Select one of the two flat faces of the arm that bend, on either side. <code>snapcheck/measure.py</code> takes the Part solid and that face (no GUI needed) and returns L, t, b, both taper ratios, the root radius and the hook depth, each flagged as sure or unsure.</p>
+      <ul>
+        <li>The arm axis is the direction whose cross-section stays inside the face's width with the smallest area.</li>
+        <li>Root and tip: the solid is cut just past each end of the face; the base gives the larger section.</li>
+        <li>The root corner is read on both bending sides: a cylinder along the width is a fillet, a plane is a sharp corner.</li>
+        <li>t and b come from sections sampled along the arm, fitted with a straight line and extrapolated to the base surface and the tip.</li>
+      </ul>
+      <p>The macro shows what it measured and offers to use the values it is sure of. Everything else is asked in a dialog, prefilled with the measured value. The deflection prompt is prefilled with the hook depth: check it against the real undercut of the mating part.</p>
+    </div>
+    <figure>
+      <svg class="dw" viewBox="0 0 600 340" role="img" aria-labelledby="mt"><title id="mt">A tapered arm in side view. Dashed sample sections are spaced along it; probe cuts just past each end of the selected face find a large section at the root (the base) and an empty one at the tip. The face normal n and the arm axis a are shown.</title>
+        <path class="part" d="M40,40 L100,40 L100,120 L470,134 L470,176 L100,190 L100,270 L40,270 Z"/>
+        <rect class="wall" x="41" y="41" width="58" height="228"/>
+        <line class="sel" x1="102" y1="120" x2="468" y2="134"/>
+        <path class="samp" d="M170,116 L170,194 M250,119 L250,191 M330,122 L330,188 M410,125 L410,185"/>
+        <g fill="#1b2130"><circle cx="170" cy="122.6" r="3"/><circle cx="170" cy="187.4" r="3"/><circle cx="250" cy="125.7" r="3"/><circle cx="250" cy="184.3" r="3"/><circle cx="330" cy="128.7" r="3"/><circle cx="330" cy="181.3" r="3"/><circle cx="410" cy="131.7" r="3"/><circle cx="410" cy="178.3" r="3"/></g>
+        <text class="sm" x="290" y="222" text-anchor="middle">sampled sections, fitted with a line</text>
+        <line class="axis" x1="100" y1="155" x2="540" y2="155"/>
+        <path class="dim1" d="M520,155 L560,155"/>
+        <text class="lab" x="566" y="161">a</text>
+        <path class="dim1" d="M290,126 L290,76"/>
+        <text class="lab" x="300" y="88">n</text>
+        <text class="acc" x="340" y="104">selected face</text>
+        <path class="probe" d="M88,26 L88,284"/>
+        <path class="probe" d="M486,96 L486,214"/>
+        <text class="amb" x="40" y="306">root: the section just past</text>
+        <text class="amb" x="40" y="328">this end is large (the base)</text>
+        <text class="amb" x="590" y="306" text-anchor="end">tip: just past this end</text>
+        <text class="amb" x="590" y="328" text-anchor="end">the section is empty</text>
+      </svg>
+      <figcaption><b>How the arm is found.</b> Probe cuts tell root from tip; sampled sections give t and b and their taper.</figcaption>
+    </figure>
+  </div>
+  <div class="grid">
+    <figure>
+      <svg class="dw" viewBox="0 0 400 240" role="img" aria-labelledby="f1t"><title id="f1t">A root with fillets on both sides; the fillet faces are cylinders whose radius is R.</title>
+        <path class="part" d="M30,20 L90,20 L90,76 A24,24 0 0 0 114,100 L370,100 L370,150 L114,150 A24,24 0 0 0 90,174 L90,220 L30,220 Z"/>
+        <rect class="wall" x="31" y="21" width="58" height="198"/>
+        <path class="sel" d="M90,76 A24,24 0 0 0 114,100"/>
+        <path class="sel" d="M114,150 A24,24 0 0 0 90,174"/>
+        <path class="ext" d="M180,60 L110,86"/>
+        <text class="acc" x="184" y="56">cylinder: radius R</text>
+        <text class="sm" x="240" y="132" text-anchor="middle">arm</text>
+      </svg>
+      <figcaption><b>Filleted root.</b> A cylinder along the width is a fillet; its radius is R. A fillet on one side only reports the smaller radius, 0.</figcaption>
+    </figure>
+    <figure>
+      <svg class="dw" viewBox="0 0 400 240" role="img" aria-labelledby="f2t"><title id="f2t">A root with sharp corners where two planes meet; reported as radius 0, which applies C equal to 2.0.</title>
+        <path class="part" d="M30,20 L90,20 L90,100 L370,100 L370,150 L90,150 L90,220 L30,220 Z"/>
+        <rect class="wall" x="31" y="21" width="58" height="198"/>
+        <circle cx="90" cy="100" r="7" fill="none" stroke="#d1307f" stroke-width="3"/>
+        <circle cx="90" cy="150" r="7" fill="none" stroke="#d1307f" stroke-width="3"/>
+        <path class="ext" d="M180,60 L98,96"/>
+        <text class="acc" x="184" y="56">two planes meet: R = 0</text>
+        <text class="sm" x="240" y="132" text-anchor="middle">arm</text>
+        <text class="amb" x="210" y="196" text-anchor="middle">strain and stress × 2.0</text>
+      </svg>
+      <figcaption><b>Sharp root.</b> Reported as radius 0. Below 0.38 mm strain and stress are multiplied by C = 2.0; the force is not.</figcaption>
+    </figure>
+    <figure>
+      <svg class="dw" viewBox="0 0 400 240" role="img" aria-labelledby="f3t"><title id="f3t">A hooked arm: the hook-side face ends at the hook start, the back face runs on to the tip. L is measured to the hook start from either face.</title>
+        <path class="part" d="M30,20 L80,20 L80,110 L290,110 L290,74 L314,74 L354,110 L354,150 L80,150 L80,220 L30,220 Z"/>
+        <rect class="wall" x="31" y="21" width="48" height="198"/>
+        <line class="sel" x1="82" y1="110" x2="288" y2="110"/>
+        <line class="seld" x1="82" y1="150" x2="352" y2="150"/>
+        <text class="acc" x="160" y="98" text-anchor="middle">hook-side face</text>
+        <text class="acc" x="216" y="172" text-anchor="middle">back face</text>
+        <path class="ext" d="M290,156 L290,204"/>
+        <path class="dim" d="M82,196 L288,196"/>
+        <text class="lab" x="185" y="222" text-anchor="middle">L from either face</text>
+      </svg>
+      <figcaption><b>Either face.</b> The back face runs on to the tip; SnapCheck sees the hook-side face end earlier and stops L there too.</figcaption>
+    </figure>
+  </div>
+  <h3 style="margin-top:36px">When it measures, and when it asks</h3>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Arm</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Arm">Uniform box arms, hooked arms from either face</td><td data-l="Result">measured</td></tr>
+      <tr><td data-l="Arm">Thickness taper (symmetric or one-sided), width taper</td><td data-l="Result">measured</td></tr>
+      <tr><td data-l="Arm">Root fillets on one or both sides, sharp roots</td><td data-l="Result">measured</td></tr>
+      <tr><td data-l="Arm">Rotated and offset arms, a PartDesign Body</td><td data-l="Result">measured</td></tr>
+      <tr><td data-l="Arm">Sections that are not a plain rectangle (ribs, T or U)</td><td data-l="Result">asked, prefilled</td></tr>
+      <tr><td data-l="Arm">Thickness or width that does not vary linearly</td><td data-l="Result">asked, prefilled</td></tr>
+      <tr><td data-l="Arm">Variable fillets, spline blends</td><td data-l="Result">asked, prefilled</td></tr>
+      <tr><td data-l="Arm">Root and tip cannot be told apart, or the two bending faces disagree about the base</td><td data-l="Result">asked, prefilled</td></tr>
+      <tr><td data-l="Arm">An arm cut from a plate by two slots</td><td data-l="Result">L and b asked</td></tr>
+      <tr><td data-l="Arm">A curved selected face</td><td data-l="Result">refused, everything asked</td></tr>
+      <tr><td data-l="Arm">Only an edge along the arm selected</td><td data-l="Result">its length prefills L, the rest asked</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section class="band dark" id="materials"><div class="wrap">
+  <div class="two">
+    <div>
+      <h2>Material limits, each with its source</h2>
+      <p>Presets come only from guides that print explicit values, and every row names its source. For frequent separation the DuPont rows use DuPont's own values; the others use 60 % of the single value, as Bayer says. Friction comes from the Bayer tables.</p>
+      <p><b>Arm length</b> runs from the surface the arm grows out of to where the hook starts, as Bayer (ATI 1119, Fig. 8, Table 1, Fig. 19) and DuPont (Module I, Fig. 9.17) dimension it. A longer L would give a lower strain, so this is also the conservative choice.</p>
+      <p class="note">Guide values, not a datasheet guarantee: confirm critical parts with FEA and the datasheet of your actual grade, temperature and moisture state. Every result says so.</p>
+    </div>
+    <div class="scroll"><table class="stack">
+      <thead><tr><th>Source</th><th style="text-align:right">Rows</th><th>Examples, single assembly</th><th>Frequent separation</th></tr></thead>
+      <tbody>
+        <tr><td data-l="Source">Bayer ATI 1119 (2000), Table 1, by polymer family</td><td class="n" data-l="Rows">17</td><td data-l="Examples">PE 8 %, PP 6 %, PA 4 % dry, 6 % conditioned, POM 6 %, PC 4 %, ABS 2.5 %, PS 1.8 %, ABS-GF 1.2 %</td><td data-l="Frequent">60 % of the single value</td></tr>
+        <tr><td data-l="Source">Bayer/Covestro US guide, Table 2</td><td class="n" data-l="Rows">4</td><td data-l="Examples">Bayblend PC+ABS 2.5 %, Makroblend 3.5 %, Makrolon 10 % glass 2.2 %, 20 % glass 2.0 %</td><td data-l="Frequent">60 % of the single value</td></tr>
+        <tr><td data-l="Source">DuPont Module I, Table 9.04, by grade</td><td class="n" data-l="Rows">9</td><td data-l="Examples">Delrin 100 8 %, Delrin 500 6 %, Zytel 101 dry 4 %, Zytel GR dry 0.8 %, Rynite PET GR 1.0 %, Crastin PBT GR 1.2 %, Hytrel 20 %</td><td data-l="Frequent">DuPont's value: Delrin 2 %, Zytel 101 dry 2 %, Hytrel 10 %</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+  <p class="mute" style="margin-top:14px">Where DuPont gives a range, the lower end is used. The full source list is in the docstring of <code>snapcheck/formulas.py</code>.</p>
+</div></section>
+
+<section class="band" id="examples"><div class="wrap">
+  <h2>Published worked examples, reproduced</h2>
+  <p>The pytest suite mirrors the guides' own examples. The SnapCheck column is the formula module's output for the same inputs.</p>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Example</th><th>Source</th><th>The guide</th><th>SnapCheck</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Example">Makrolon PC hook, thickness to half, 19 mm</td><td data-l="Source">Bayer US, example I</td><td data-l="Guide">h 3.28 mm, P 32.5 N, W 58.5 N</td><td data-l="SnapCheck">2.00 % of 4.00 %, PASS; P 32.5 N, W 58.6 N</td></tr>
+      <tr><td data-l="Example">Novodur ABS arm, 20 mm</td><td data-l="Source">Bayer ATI 1119 (2000), 2.2</td><td data-l="Guide">h0 2.7 mm, Q 18 N, F 38 N</td><td data-l="SnapCheck">matched, with the guide's printed constant 1.2</td></tr>
+      <tr><td data-l="Example">30 % glass PET, wall compliance Q = 2</td><td data-l="Source">Machine Design, BASF method</td><td data-l="Guide">Ymax 0.050 in, P 8.1 lb, W 7.1 lb</td><td data-l="SnapCheck">matched</td></tr>
+      <tr><td data-l="Example">PC lamp cover, annular, d 200 mm</td><td data-l="Source">Bayer US and DE</td><td data-l="Guide">P 748 N, W 1346 N</td><td data-l="SnapCheck">0.50 % of 4.00 %, PASS; P 741.9 N, W 1336.4 N</td></tr>
+      <tr><td data-l="Example">Makrolon 2805 torsion rocker</td><td data-l="Source">Bayer ATI 1119 (2000), 3.2</td><td data-l="Guide">φ 7.7°, γ 5.4 %, Q2 25 N</td><td data-l="SnapCheck">7.66°, 5.35 % of 5.40 %, MARGINAL; 24.9 N</td></tr>
+    </tbody>
+  </table></div>
+  <p class="mute" style="margin-top:12px">The lamp cover's small gap is the geometric factor: SnapCheck computes X = 0.001686 where the guide rounds to 1.7e-3, and with the guide's X the test gives 748 N and 1346 N exactly. For the rocker, the guide's own FEM gave 21 N and 3.8 %. For the ABS arm, integration gives 1.26 for the printed 1:2.5 taper; the test uses the printed 1.2.</p>
+</div></section>
+
+<section class="band dark" id="install"><div class="wrap two">
+  <div>
+    <h2>Install and use</h2>
+    <p>SnapCheck is a macro, not a workbench. Clone the repository, then copy <code>SnapCheck.FCMacro</code> and the <code>snapcheck/</code> folder into your FreeCAD macro directory (Macro &gt; Macros... shows the path). FreeCAD puts that directory on <code>sys.path</code>, so the macro finds its package.</p>
+    <pre>git clone https://github.com/sandbranch/FreeCAD-Snapcheck.git
+cd FreeCAD-Snapcheck
+M=~/.var/app/org.freecad.FreeCAD/data/FreeCAD/v1-1/Macro
+mkdir -p "$M/snapcheck"
+cp SnapCheck.FCMacro "$M/"
+cp snapcheck/*.py "$M/snapcheck/"</pre>
+    <p class="mute">That path is the Flatpak of FreeCAD 1.1, unless another macro path is set in the preferences. <code>tests/freecad_install_check.py</code> checks an installed copy. Tested on FreeCAD 1.1.4.</p>
+    <p>Select a bending face of the arm, run SnapCheck from the Macro menu, answer the dialogs, and read the result in the Report view. Nothing in the model is changed.</p>
+  </div>
+  <div>
+    <h3>Commands</h3>
+    <ul>
+      <li><b>SnapCheck</b> (Macro menu): the one command. Its first dialog picks the type: cantilever arm (measured from the selected face), annular snap or torsion snap (typed in).</li>
+      <li><b>Material</b>: one of the 30 presets; <b>Assembly</b>: single or frequent separation.</li>
+      <li><b>Secant modulus Es</b> for forces (0 skips them), then the lead angle and the friction coefficient, prefilled with the same-material value.</li>
+    </ul>
+    <h3 style="margin-top:22px">From Python</h3>
+    <p>The formulas need no FreeCAD; the measurement needs Part but no GUI.</p>
+    <pre>from snapcheck import formulas
+r = formulas.check_cantilever(length=19, thickness=3.28,
+        width=9.5, deflection=2.4, material="PC",
+        h_ratio=0.5, modulus=1815, angle_deg=30, mu=0.6)
+print(formulas.format_result(r, "PC", False))</pre>
+    <p class="mute"><code>check_annular</code>, <code>check_torsion</code> and <code>measure.measure_arm(solid, face)</code> work the same way.</p>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap two">
+  <div>
+    <h2>Checked, not assumed</h2>
+    <ul>
+      <li>35 pytest tests on the formulas, including the five worked examples above and the taper constants against Bayer's.</li>
+      <li>A measurement check in FreeCAD on modelled arms (uniform, hooked from both faces, tapered, filleted, rotated and offset, a PartDesign Body): all match their construction to 0.001 mm, except the one-sided taper (L within 0.02 mm).</li>
+      <li>A GUI check with dialogs stubbed, which also runs the macro file through FreeCAD's own macro manager, and an install check on a copied macro.</li>
+      <li>GitHub Actions runs pytest and the three FreeCAD checks on the official FreeCAD 1.1.4 AppImage. Each check must print its success marker, since FreeCADCmd exits 0 even after an exception.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Not done yet</h2>
+    <ul>
+      <li>Not FEA: a hand calculation for screening. Wall compliance is not included in the macro.</li>
+      <li>Annular and torsion snaps are typed in, not measured.</li>
+      <li>Arms cut from a curved wall, or whose bending faces are split into several faces, are not measured with confidence.</li>
+      <li>The 80 % MARGINAL band and the 25 % small-fillet threshold are project choices, not from a source.</li>
+      <li>The hook depth is only a hint for the undercut, which depends on the mating part.</li>
+      <li>It checks geometry you have modelled; it does not generate living hinges or other geometry.</li>
+    </ul>
+    <p class="note">For screening a design. Confirm critical parts with FEA and the datasheet of your actual grade.</p>
+  </div>
+</div></section>
+
+<footer class="band dark"><div class="wrap">
+  <div>
+    <h3>SnapCheck for FreeCAD</h3>
+    <p class="mute">LGPL-2.1-or-later, matching FreeCAD. Source, issues and documentation on <a href="https://github.com/sandbranch/FreeCAD-Snapcheck">GitHub</a>.</p>
+  </div>
+  <div>
+    <h3>The family of workbenches</h3>
+    <ul class="fam mute"><li><a href="https://sandbranch.github.io/FreeCAD-Dome/"><b>Dome</b></a>: geodesic dome frameworks and timber dome houses.</li><li><a href="https://sandbranch.github.io/FreeCAD-Canopy/"><b>Canopy</b></a>: treehouse platforms and tree houses among measured trees.</li><li><a href="https://sandbranch.github.io/FreeCAD-Mortise/"><b>Mortise</b></a>: timber frames joined with mortise and tenon, joints that follow.</li><li><a href="https://sandbranch.github.io/FreeCAD-Knut/"><b>Knut</b></a>: stacked log walls with corner notches and grooves cut for you.</li><li><a href="https://sandbranch.github.io/FreeCAD-Freehand/"><b>Freehand</b></a>: shape a solid directly: Push/Pull on any face.</li><li><a href="https://sandbranch.github.io/FreeCAD-Formrelax/"><b>Formrelax</b></a>: form finding by dynamic relaxation: chains, cable nets, shells.</li><li><a href="https://sandbranch.github.io/FreeCAD-Paperfold/"><b>Paperfold</b></a>: FEFCO and ECMA packaging dielines, parametric.</li><li><b>Snapcheck</b>: this site, snap-fit joints checked against plastic strain limits.</li></ul>
+  </div>
+</div></footer>
+</body>
+</html>
